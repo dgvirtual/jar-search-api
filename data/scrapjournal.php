@@ -35,7 +35,7 @@ $messageJ = '';
 $subjectJ = 'scrapjournal.php išvestis';
 
 if (!isset($db)) {
-    $db = new mySQLite3(BASE_DIR . DBFILE);
+    $db = new mySQLite3(DBFILE);
 }
 
 $databaseCheckResult = $db->checkAndReindex();
@@ -261,8 +261,9 @@ foreach ($entities as $entity) {
         }
 
 
-        // now enter into individual table
-        if (in_array((int) $revForms[$entity['forma']], [CODES_WITH_HIDDEN_NAMES])) {
+        // Individual-enterprise scraping is disabled. The legacy update block is
+        // retained below but is unreachable.
+        if (false) {
 
             // Prepare the insert query
             if ($case === 'register') {

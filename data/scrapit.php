@@ -30,7 +30,7 @@ $message = '';
 $subject = 'scrapit.php išvestis';
 
 if (!isset($db)) {
-    $db = new mySQLite3(BASE_DIR . DBFILE);
+    $db = new mySQLite3(DBFILE);
 }
 
 /**
@@ -40,6 +40,15 @@ if (!isset($db)) {
 $sendEmail = ((isset($argv[1]) && in_array('sendemail', $argv)) || isset($_GET['sendemail']));
 
 if (isset($argv[1]) && in_array('update', $argv)) {
+    // Individual-enterprise scraping is disabled. Keep the legacy implementation
+    // below for reference and for a possible future re-enable.
+    $message .= "Individualių įmonių duomenų skrapinimas išjungtas; veiksmas neatliekamas.\n";
+    if ($sendEmail) {
+        emailAdmin($subject, $message);
+    } else {
+        echo $message;
+    }
+    exit;
 
     $total = false;
     if (in_array('ifnewmonth', $argv)) {

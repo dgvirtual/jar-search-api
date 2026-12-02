@@ -8,7 +8,7 @@ require_once(BASE_DIR . 'common/classes.php');
 
 echo '<pre>';
 if (!isset($db)) {
-    $db = new mySQLite3(BASE_DIR . DBFILE);
+    $db = new mySQLite3(DBFILE);
 }
 
 // if settings are ok, do not execute further statements
@@ -126,7 +126,7 @@ echo 'check other tables and import data' . PHP_EOL;
 
 // cycle through the other tables
 // '8|48|persons' - means: processing table persons starts at 8% and ends at 48% of progress
-$tables = ['8|52|persons', '52|89|persons unreg', '89|91|statuses', '91|93|forms', '93|96|individual'];
+$tables = ['8|52|persons', '52|89|persons unreg', '89|91|statuses', '91|93|forms'];
 foreach ($tables as $value) {
     list($progress, $next, $tableStr) = explode('|', $value);
     $tbl = explode(' ', $tableStr);
@@ -147,10 +147,7 @@ foreach ($tables as $value) {
     
 }
 
-usleep(50000);
-$db->saveProgress('96', '100', 'Atnaujinami individualių įmonių ir komanditinių ūkinių bendrovių pavadinimai');
-$output = shell_exec('php ' . BASE_DIR . 'data/scrapit.php update forcetotal 2>&1');
-echo $output . PHP_EOL;
+$db->saveProgress('96', '100', 'Skrapinimas individualių įmonių duomenims išjungtas');
 usleep(500000);
 $db->saveProgress('100', '100', 'Duomenų importavimas baigtas');
 echo 'DATA IMPORT DONE, NOW RELOAD THE PAGE';
