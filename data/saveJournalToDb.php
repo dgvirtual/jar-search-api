@@ -42,8 +42,8 @@ while ($row = $subscriptionsQuery->fetchArray(SQLITE3_ASSOC)) {
 
 // Prepare the insert query for notifications
 $notificationQuery = $db->prepare('
-INSERT INTO notifications (email, person, subject, content, created_at)
-VALUES (:email, :person, :subject, :content, :created_at)
+    INSERT INTO notifications (email, person, subject, content, created_at)
+    VALUES (:email, :person, :subject, :content, :created_at)
 ');
 
 $countEmailsToBeSent = 0;
