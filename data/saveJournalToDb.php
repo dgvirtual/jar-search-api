@@ -6,8 +6,9 @@ if (count(get_included_files()) == 1) {
 
 
 if (!isset($db)) {
-    $db = new mySQLite3(BASE_DIR . DBFILE);
+    $db = new mySQLite3(DBFILE);
 }
+ensureSubscriptionSchema($db);
 
 // input html
 $html = file_get_contents(BASE_DIR . 'writable/contents.html');
@@ -51,7 +52,17 @@ log_message('info', 'Start filling notifications table');
 
 while ($journalEntry = $journalResults->fetchArray(SQLITE3_ASSOC)) {
     // Retrieve all subscriptions matching the ja_kodas of the journal entry
-    $subscriptionsQuery = $db->prepare('SELECT * FROM subscriptions WHERE ja_kodas = :ja_kodas AND verified = 1');
+    $subscriptionsQuery = $db->prepare('
+        SELECT s.*
+        FROM subscriptions s
+        LEFT JOIN persons p ON p.ja_kodas = :ja_kodas
+        WHERE s.verified = 1
+          AND (
+              (s.subscription_type = \'person\' AND s.ja_kodas = :ja_kodas)
+              OR
+              (s.subscription_type = \'form\' AND s.form_kodas = p.form_kodas)
+          )
+    ');
     $subscriptionsQuery->bindValue(':ja_kodas', $journalEntry['ja_kodas'], SQLITE3_INTEGER);
     $subscriptionsResults = $subscriptionsQuery->execute();
 
