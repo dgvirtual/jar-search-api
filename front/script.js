@@ -36,6 +36,10 @@ function legalPersonApp() {
             ja_pavadinimas: '',
             email: ''
         },
+        formSubscription: {
+            form_kodas: '',
+            email: ''
+        },
         legalPersonIds: '',
         legalPersonTitle: '',
         legalPersonAddr: '',
@@ -79,6 +83,27 @@ function legalPersonApp() {
                     this.hideModal('subscribeModal');
                 } else {
                     this.showToast('Nepavyko sukurti prenumeratos.', 'danger');
+                }
+            } catch (error) {
+                this.showToast('Įvyko klaida.', 'danger');
+            }
+        },
+
+        async submitFormSubscription() {
+            try {
+                const response = await fetch('subscribe.php', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(this.formSubscription)
+                });
+                const result = await response.json();
+                if (result.status_code === 200) {
+                    this.showToast('Prenumeratos prašymas gautas! Ją dar turite patvirtinti, žr. el.p. dėžutę.', 'success');
+                    this.hideModal('subscribeFormModal');
+                } else {
+                    this.showToast(result.status_message || 'Nepavyko sukurti prenumeratos.', 'danger');
                 }
             } catch (error) {
                 this.showToast('Įvyko klaida.', 'danger');

@@ -140,6 +140,10 @@ function loadEnv($filePath)
 
         $key = trim($key);
         $value = trim($value);
+        $value = trim($value, "\"'");
+        if ($key === 'DBFILE' && !preg_match('/^(?:[A-Za-z]:[\\\\\/]|\/)/', $value)) {
+            $value = str_replace('\\', '/', dirname(__DIR__) . '/' . ltrim($value, '/'));
+        }
 
         // Remove surrounding quotes from the value if present
         if (preg_match('/^["\'].*["\']$/', $value)) {
@@ -176,6 +180,12 @@ function loadEnv($filePath)
 
             // Define constant if not already defined
             if (!defined($key)) {
+                if ($key === 'DBFILE' && !preg_match('/^(?:[A-Za-z]:[\\\\\/]|\/)/', $value)) {
+                    $value = dirname(__DIR__) . '/' . ltrim(str_replace('\\', '/', $value), '/');
+                    putenv(sprintf('%s=%s', $key, $value));
+                    $_ENV[$key] = $value;
+                    $_SERVER[$key] = $value;
+                }
                 define($key, $value);
             }
         }
@@ -260,4 +270,46 @@ function getVerifiedSubscriptions($db, $email): array
 function saltedEmailHash($email)
 {
     return substr(hash('sha256', strtolower($email) . SALT), 0, 30);
+}
+
+function ensureSubscriptionSchema($db): void
+{
+    $db->exec("CREATE TABLE IF NOT EXISTS subscriptions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        email TEXT NOT NULL,
+        ja_kodas INTEGER,
+        form_kodas INTEGER,
+        subscription_type TEXT NOT NULL DEFAULT 'person',
+        verification_id TEXT,
+        verified INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT
+    )");
+
+    $columns = [];
+    $result = $db->query('PRAGMA table_info(subscriptions)');
+    while ($row = $result->fetchArray(SQLITE3_ASSOC)) {
+        $columns[$row['name']] = true;
+    }
+
+    if (!isset($columns['form_kodas'])) {
+        $db->exec('ALTER TABLE subscriptions ADD COLUMN form_kodas INTEGER');
+    }
+    if (!isset($columns['subscription_type'])) {
+        $db->exec("ALTER TABLE subscriptions ADD COLUMN subscription_type TEXT NOT NULL DEFAULT 'person'");
+    }
+    if (!isset($columns['verified'])) {
+        $db->exec('ALTER TABLE subscriptions ADD COLUMN verified INTEGER NOT NULL DEFAULT 0');
+    }
+    if (!isset($columns['verification_id'])) {
+        $db->exec('ALTER TABLE subscriptions ADD COLUMN verification_id TEXT');
+    }
+
+    $db->exec('CREATE INDEX IF NOT EXISTS idx_subscriptions_email ON subscriptions(email)');
+    $db->exec('CREATE INDEX IF NOT EXISTS idx_subscriptions_person ON subscriptions(ja_kodas)');
+    $db->exec('CREATE INDEX IF NOT EXISTS idx_subscriptions_form ON subscriptions(form_kodas)');
+}
+
+function subscriptionSessionEmail(): ?string
+{
+    return isset($_SESSION['subscription_email']) ? (string) $_SESSION['subscription_email'] : null;
 }

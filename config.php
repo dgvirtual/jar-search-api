@@ -6,6 +6,13 @@ if (count(get_included_files()) == 1) {
 
 require_once('common/functions.php');
 
+if (PHP_SAPI !== 'cli' && session_status() !== PHP_SESSION_ACTIVE) {
+    session_start([
+        'cookie_httponly' => true,
+        'cookie_samesite' => 'Lax',
+    ]);
+}
+
 /**
  * Main settings file
  * This file should be renamed to config.php
@@ -147,7 +154,12 @@ if (!defined("OPEN_DATA_INDIVIDUAL_URL")) {
  * Name and place of the database file.
  */
 if (!defined("DBFILE")) {
-    define('DBFILE', 'writable/jar.db');
+    $configuredDbFile = getenv('DBFILE') ?: 'writable/jar.db';
+    $configuredDbFile = trim($configuredDbFile, "\"'");
+    if (!preg_match('/^(?:[A-Za-z]:[\\\\\/]|\/)/', $configuredDbFile)) {
+        $configuredDbFile = BASE_DIR . ltrim(str_replace('\\', '/', $configuredDbFile), '/');
+    }
+    define('DBFILE', str_replace('\\', '/', $configuredDbFile));
 }
 
 /**
