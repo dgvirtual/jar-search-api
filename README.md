@@ -56,15 +56,16 @@ Review and change constants (only the first two are absolutely necessary):
   * `ADMIN_EMAIL`
   * `FROM_EMAIL`
 
-### Step 4: Upload the files to the web server 
+### Step 4: Upload the files to the web server
 
-The base folder with index.php should be accessible at the address specified in `BASE_URL` 
-constant. 
+Configure the web server document root as the project's `public/` directory.
+Only that directory should be publicly accessible; configuration, database data,
+and internal PHP scripts remain outside it.
 
-Alternatively, launch local php web server, something like: 
+Alternatively, launch the local PHP development server from the project root:
 
 ```bash 
-php -S localhost:5000
+php -S localhost:5000 -t public
 ```
 
 ### Step 5: Open the `BASE_URL` address with your web browser
