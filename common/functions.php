@@ -267,11 +267,6 @@ function getVerifiedSubscriptions($db, $email): array
     ];
 }
 
-function saltedEmailHash($email)
-{
-    return substr(hash('sha256', strtolower($email) . SALT), 0, 30);
-}
-
 function ensureSubscriptionSchema($db): void
 {
     $db->exec("CREATE TABLE IF NOT EXISTS subscriptions (
@@ -311,5 +306,7 @@ function ensureSubscriptionSchema($db): void
 
 function subscriptionSessionEmail(): ?string
 {
-    return isset($_SESSION['subscription_email']) ? (string) $_SESSION['subscription_email'] : null;
+    return isset($_SESSION['subscription_management_email'])
+        ? (string) $_SESSION['subscription_management_email']
+        : null;
 }

@@ -37,7 +37,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['verify']) && (isset($_G
     $htmlContent = '';
     $subscription = $subscriptionResult->fetchArray(SQLITE3_ASSOC);
     if (!empty($subscription)) {
-        $_SESSION['subscription_email'] = $subscription['email'];
+        $_SESSION['subscription_management_email'] = $subscription['email'];
     }
 
     // Check if the subscription limit is reached

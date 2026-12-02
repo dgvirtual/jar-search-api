@@ -155,10 +155,11 @@ if (
 
     if (!isset($_GET['limit'])) {
         $limitValue = 100;
-    } elseif (!is_int($_GET['limit']) && $_GET['limit'] > 100) {
-        $limitValue = 100;
     } else {
-        $limitValue = $_GET['limit'];
+        if (!is_string($_GET['limit']) || !preg_match('/^[0-9]+$/D', $_GET['limit']) || (int) $_GET['limit'] < 1) {
+            respond(400, 'Neteisingas rezultatų limitas.');
+        }
+        $limitValue = min((int) $_GET['limit'], 100);
     }
     $limitClause = ' LIMIT ' . $limitValue;
 
@@ -187,13 +188,14 @@ if (
         $sql .= " LEFT JOIN individual ON persons.ja_kodas = individual.ja_kodas";
     }
     if (!empty($conditions)) {
-        $sql .= " WHERE " . implode(' AND ', $conditions) . $limitClause . $offsetClause;
+        $sql .= " WHERE " . implode(' AND ', $conditions);
     }
+    $sql .= $limitClause . $offsetClause;
 
     // Debug output for SQL query and parameters
     if (isset($_GET['debug']) && $_GET['debug']) {
-        echo "SQL Query: " . $sql . "<br>";
-        echo "Parameters: " . implode(', ', $params) . "<br>";
+        echo "SQL Query: " . htmlspecialchars($sql, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "<br>";
+        echo "Parameters: " . htmlspecialchars(implode(', ', $params), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "<br>";
         exit;
     }
 

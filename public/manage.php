@@ -41,18 +41,9 @@ if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
 // Get verified subscriptions and manage key
 $subscriptionData = getVerifiedSubscriptions($db, $email);
 
-// case when there are no subscriptions, and the key represents the email+salt hash
-if (saltedEmailHash($email) === $key) {
-    $_SESSION['subscription_email'] = $email;
-    // Display the subscriptions data in a form
-    $htmlContent = '
-                <div class="alert alert-warning mt-5" role="alert">
-                    <h4 class="alert-heading">Sistemoje nėra (nebėra) Jūsų prenumeratų</h4>
-                    <p>Galite prenumeruoti naujienas apie juridinius asmenis sugrįžę į paieškos puslapį.</p>
-                    ' . $buttonBlock . '
-                </div>';
-} elseif (($subscriptionData['manageKey'] === $key) || $email === subscriptionSessionEmail()) {
-    $_SESSION['subscription_email'] = $email;
+if (($subscriptionData['manageKey'] !== '' && $subscriptionData['manageKey'] === $key)
+    || $email === subscriptionSessionEmail()) {
+    $_SESSION['subscription_management_email'] = $email;
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Handle form submission
         $subscriptions = isset($_POST['subscriptions']) ? $_POST['subscriptions'] : [];
@@ -91,13 +82,6 @@ if (saltedEmailHash($email) === $key) {
                 $deleteQuery->bindValue(':email', $email, SQLITE3_TEXT);
                 $deleteQuery->execute();
             }
-        }
-
-        // Generate a new manage key
-        $newSubscriptionData = getVerifiedSubscriptions($db, $email);
-        $newKey = $newSubscriptionData['manageKey'];
-        if (empty($newKey)) {
-            $newKey = saltedEmailHash($email);
         }
 
         // Redirect to the form page with a success toast

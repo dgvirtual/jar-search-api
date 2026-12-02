@@ -108,10 +108,6 @@ if (!defined("SUBSCRIPTION_LIMIT")) {
     define("SUBSCRIPTION_LIMIT", "10");
 }
 
-if (!defined("SALT")) {
-    define("SALT", "SDTDRTGDaetr");
-}
-
 /***********************************************************************
  *** Beyond this point you will probably not have to change anything ***
  ***********************************************************************/
