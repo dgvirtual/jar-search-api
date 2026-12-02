@@ -69,5 +69,8 @@ if (count(get_included_files()) == 1) {
                 <a class="navbar-brand text-uppercase" href="<?= BASE_URL ?>">
                     <img src="<?= BASE_URL ?>favicon.png" alt="Logo" width="32" height="32" style="margin-top:-6px"> Juridinių asmenų paieška
                 </a>
+                <?php if (subscriptionSessionEmail() !== null): ?>
+                    <a class="btn btn-outline-primary btn-sm" href="<?= BASE_URL ?>manage.php">Tvarkyti prenumeratas</a>
+                <?php endif; ?>
             </div>
         </nav>

@@ -18,18 +18,24 @@ $buttonBlock = '<div class="btn-group">
 
 $unlimitedEmails = array_map('trim', explode(',', SUBSCRIPTIONS_UNLIMITED));
 
-// The session is the normal login state. GET parameters are accepted only for
-// the first magic-link visit and are not used as the session state thereafter.
+// The session is the normal login state. The email form posts its address;
+// only magic-link visits use GET parameters.
 $email = subscriptionSessionEmail();
-$key = isset($_REQUEST['key']) ? $_REQUEST['key'] : null;
-$emailFromRequest = isset($_REQUEST['email']) ? $_REQUEST['email'] : null;
+$key = isset($_GET['key']) ? $_GET['key'] : null;
+$emailFromRequest = $_SERVER['REQUEST_METHOD'] === 'POST'
+    ? (isset($_POST['email']) ? trim($_POST['email']) : null)
+    : (isset($_GET['email']) ? $_GET['email'] : null);
 
-if (!$email && (!$emailFromRequest || !$key)) {
+if (!$email && !$emailFromRequest) {
     header('Location: ' . BASE_URL);
     exit;
 }
 if (!$email) {
     $email = $emailFromRequest;
+}
+if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+    http_response_code(400);
+    exit('Neteisingas el. pašto adresas.');
 }
 
 // Get verified subscriptions and manage key
@@ -128,8 +134,6 @@ if (saltedEmailHash($email) === $key) {
 
     $htmlContent .= '
             <form method="post" action="manage.php">
-                <input type="hidden" name="email" value="' . htmlspecialchars($email) . '">
-                <input type="hidden" name="key" value="' . htmlspecialchars($key) . '">
                 <div class="table-responsive">
                     <table class="table table-bordered">
                         <thead>
@@ -175,7 +179,7 @@ if (saltedEmailHash($email) === $key) {
     $message = 'Prenumeratas galite tvarkyti pasinaudoję šia nuoroda (nuoroda galios iki pirmo prenumeratų pakeitimo):<br>';
     $message .= '<a href="' . BASE_URL . 'manage.php?email=' . urlencode($email) . '&key=' . $subscriptionData['manageKey'] . '">Tvarkyti prenumeratas</a>';
 
-    if ($key === 'GetNewKey') {
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && $key === null) {
         $startString = 'Pateikėte prašymą dėl tvarkymo nuorodos gavimo. ';
     } else {
         $startString = 'Prenumeratų neturite, arba verifikavimo kodas nebegalioja. ';

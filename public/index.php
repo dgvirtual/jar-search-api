@@ -132,10 +132,9 @@ if (!file_exists(DBFILE)) {
             </div>
             <h2 class="display-6">Norite tvarkyti prenumeratas?</h2>
             <p>Gaukite nuorodą į jų tvarkymo puslapį įvesdami savo el. pašto adresą:</p>
-            <form method="get" action="manage.php">
+            <form method="post" action="manage.php">
                 <div class="input-group mb-3">
                     <input type="email" class="form-control" name="email" placeholder="Įveskite savo el. pašto adresą" required>
-                    <input type="hidden" name="key" value="GetNewKey">
                     <button class="btn btn-primary" type="submit">Gauti nuorodą</button>
                 </div>
             </form>
