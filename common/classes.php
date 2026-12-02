@@ -701,7 +701,6 @@ class import
                 form_pav_ilgas TEXT COLLATE utf8_lithuanian_ci,
                 tipas TEXT
             )",
-            "CREATE INDEX idx_form_kodas ON forms(form_kodas)",
             "CREATE INDEX idx_form_pavadinimas ON forms(form_pavadinimas COLLATE utf8_lithuanian_ci)",
             "CREATE INDEX idx_form_pav_ilgas ON forms(form_pav_ilgas COLLATE utf8_lithuanian_ci)",
             "CREATE INDEX idx_form_tipas ON forms(tipas)",
@@ -711,7 +710,6 @@ class import
                 stat_kodas INTEGER PRIMARY KEY,
                 stat_pavadinimas TEXT COLLATE utf8_lithuanian_ci
             )",
-            "CREATE INDEX idx_stat_kodas ON statuses(stat_kodas)",
             "CREATE INDEX idx_stat_pavadinimas ON statuses(stat_pavadinimas COLLATE utf8_lithuanian_ci)",
         ],
         "persons" => [
@@ -726,7 +724,6 @@ class import
                 isreg_data TEXT,
                 formavimo_data TEXT
             )",
-            "CREATE INDEX idx_ja_kodas ON persons(ja_kodas)",
             "CREATE INDEX idx_ja_pavadinimas ON persons(ja_pavadinimas COLLATE utf8_lithuanian_ci)",
             "CREATE INDEX idx_adresas ON persons(adresas COLLATE utf8_lithuanian_ci)",
         ],
