@@ -1,8 +1,8 @@
 <?php
-require_once(__DIR__ . '/config.php');
+require_once(__DIR__ . '/../config.php');
 
 // $db = new DatabaseConnection();
-require_once('common/classes.php');
+require_once(BASE_DIR . 'common/classes.php');
 
 if (isset($_GET['action']) && $_GET['action'] === 'start' && !file_exists(DBFILE)) {
     // initialize db filling process and return at once
@@ -18,7 +18,7 @@ if (isset($_GET['action']) && $_GET['action'] === 'start' && !file_exists(DBFILE
     header('Content-Type: application/json');
     echo json_encode(['status' => 'OK']);
 } elseif (isset($_GET['action']) && $_GET['action'] === 'progress') {
-    $db = new mySQLite3(BASE_DIR . DBFILE);
+    $db = new mySQLite3(DBFILE);
 
     header('Content-Type: application/json');
 

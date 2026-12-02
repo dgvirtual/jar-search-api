@@ -54,7 +54,7 @@ if ($unreg) {
 $benchmark = new Benchmark();
 $benchmark->start();
 
-$db = new mySQLite3(BASE_DIR . DBFILE);
+$db = new mySQLite3(DBFILE);
 
 $db->checkAndReindex();
 //enable concurrent reads while write is in progress

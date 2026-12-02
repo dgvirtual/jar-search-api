@@ -1,6 +1,6 @@
 <?php
 
-require_once(__DIR__ . '/config.php');
+require_once(__DIR__ . '/../config.php');
 if (!file_exists(DBFILE)) {
     header("Location:" . BASE_URL . "import.php");
     die();
@@ -15,7 +15,7 @@ require_once(BASE_DIR . 'common/classes.php');
 
 // Connect to the SQLite database
 if (!isset($db)) {
-    $db = new mySQLite3(BASE_DIR . DBFILE);
+    $db = new mySQLite3(DBFILE);
 }
 
 // Handle the request
@@ -174,10 +174,18 @@ if (
         $offsetClause = ' OFFSET ' . $offsetValue;
     }
 
-    $sql = "SELECT persons.*, forms.form_pavadinimas, forms.form_pav_ilgas, forms.tipas, statuses.stat_pavadinimas, individual.tikr_data FROM persons";
+    $sql = "SELECT persons.*, forms.form_pavadinimas, forms.form_pav_ilgas, forms.tipas, statuses.stat_pavadinimas";
+    if ($db->tableExists('individual')) {
+        $sql .= ", individual.tikr_data";
+    } else {
+        $sql .= ", NULL AS tikr_data";
+    }
+    $sql .= " FROM persons";
     $sql .= " LEFT JOIN forms ON persons.form_kodas = forms.form_kodas";
     $sql .= " LEFT JOIN statuses ON persons.stat_kodas = statuses.stat_kodas";
-    $sql .= " LEFT JOIN individual ON persons.ja_kodas = individual.ja_kodas";
+    if ($db->tableExists('individual')) {
+        $sql .= " LEFT JOIN individual ON persons.ja_kodas = individual.ja_kodas";
+    }
     if (!empty($conditions)) {
         $sql .= " WHERE " . implode(' AND ', $conditions) . $limitClause . $offsetClause;
     }

@@ -12,7 +12,7 @@ if (!isset($argv[1]) || $argv[1] !== 'run') {
 
 
 if (!isset($db)) {
-    $db = new mySQLite3(BASE_DIR . DBFILE);
+    $db = new mySQLite3(DBFILE);
 }
 
 // Ensure this process waits for a write lock instead of failing immediately if
