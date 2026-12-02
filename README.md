@@ -82,6 +82,42 @@ To update the app regularly with the newest data some cronjobs need to be added 
 
 TODO: info to be added.
 
+## Database health and retention
+
+Install the `sqlite3` command-line tool to run these read-only checks. Replace the
+database path with the `DBFILE` configured for your installation:
+
+```bash
+sqlite3 -readonly /var/www/jar/writable/jar.db <<'SQL'
+PRAGMA quick_check;
+PRAGMA journal_mode;
+PRAGMA page_count;
+PRAGMA page_size;
+PRAGMA freelist_count;
+SELECT name, sql FROM sqlite_master
+  WHERE type IN ('table', 'index') AND name NOT LIKE 'sqlite_%'
+  ORDER BY type, name;
+SELECT COUNT(*) AS journal_rows, MIN(created_at), MAX(created_at),
+       SUM(length(content)) AS content_bytes
+  FROM journal;
+SELECT COUNT(*) AS notification_rows,
+       SUM(CASE WHEN sent_at IS NULL THEN 1 ELSE 0 END) AS pending_rows,
+       MIN(created_at), MAX(created_at), SUM(length(content)) AS content_bytes
+  FROM notifications;
+SQL
+```
+
+`page_count * page_size` estimates the database file size; `freelist_count *
+page_size` is space available for reuse after deletes. Use `PRAGMA integrity_check;`
+for a thorough (slower) check. Journal parsing appends each entry to `journal`,
+and sent messages are retained in `notifications`; the hourly dispatcher in
+[`data/cron.php`](./data/cron.php) removes journal rows older than 30 days and
+sent notifications older than one year on the first of each month, then runs
+`VACUUM` to reclaim space.
+Unsent notifications and the core registry tables (`persons`, `forms`, and
+`statuses`) are not pruned. `VACUUM` temporarily needs extra disk space roughly
+equal to the database size.
+
 ## Keeping data up to date
 To update the data in the app cron functionality can be used. 
 

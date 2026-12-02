@@ -1,1 +1,2 @@
 30 * * * * /usr/bin/nice -n 19 /usr/bin/ionice -c3 /usr/bin/php /var/www/jar/data/cron.php
+# The hourly dispatcher also runs monthly SQLite retention and VACUUM at 04:30 on day 1.

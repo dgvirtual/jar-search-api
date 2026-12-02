@@ -11,7 +11,12 @@ if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
 
 $hour = (int) date('G');
 $weekday = (int) date('N');
+$dayOfMonth = (int) date('j');
 $jobs = [];
+
+if ($hour === 4 && $dayOfMonth === 1) {
+    $jobs[] = ['php ' . escapeshellarg(BASE_DIR . 'data/prune-db.php'), 'database-maintenance'];
+}
 
 if ($hour === 0 && $weekday >= 1 && $weekday <= 5) {
     $jobs[] = ['php ' . escapeshellarg(BASE_DIR . 'data/importnew.php') . ' checkifnew persons', 'persons'];
