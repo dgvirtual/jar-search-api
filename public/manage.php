@@ -129,7 +129,7 @@ if (saltedEmailHash($email) === $key) {
             <h1 class="display-5">Tvarkyti prenumeratas</h1>';
 
     if (!in_array($email, $unlimitedEmails)) {
-        $htmlContent .= '<p>Galite prenumeruoti iki ' . SUBSCRIPTION_LIMIT . ' juridinių asmenų pranešimus.</p>';
+        $htmlContent .= '<p>Galite susikurti iki ' . SUBSCRIPTION_LIMIT . ' prenumeratų.</p>';
     }
 
     $htmlContent .= '
