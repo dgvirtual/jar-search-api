@@ -147,7 +147,7 @@ if (!defined("OPEN_DATA_STATUSES_URL")) {
     define('OPEN_DATA_STATUSES_URL', 'aduomenys/?byla=JAR_TEI_STATUSU_KLASIFIKATORIUS.csv');
 }
 if (!defined("OPEN_DATA_INDIVIDUAL_URL")) {
-    define('OPEN_DATA_INDIVIDUAL_URL', 'https://jar.lapas.info/data/scrapit.php?download=individual');
+    define('OPEN_DATA_INDIVIDUAL_URL', BASE_URL . 'download-individual.php');
 }
 
 /**

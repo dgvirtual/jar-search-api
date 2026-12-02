@@ -37,7 +37,7 @@ SCRAP_PROXIES.proxy_here='BASE_URLdata/getfile.php?apikey=PROXY_API_KEY&url='
 
 ## Points to download script on my demo app; can change to yours
 
-OPEN_DATA_INDIVIDUAL_URL='<https://jar.lapas.info/data/scrapit.php?download=individual>'
+OPEN_DATA_INDIVIDUAL_URL='https://jar.lapas.info/download-individual.php'
 
 # Database file, relative to the project root
 
