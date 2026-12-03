@@ -1,2 +1,4 @@
 30 * * * * /usr/bin/nice -n 19 /usr/bin/ionice -c3 /usr/bin/php /var/www/jar/data/cron.php
+# Drain the notification queue in small batches; the sender also runs after journal processing.
+*/5 * * * * /usr/bin/php /var/www/jar/data/sendEmails.php run >> /var/www/jar/writable/logs/email-sender.log 2>&1
 # The hourly dispatcher also runs monthly SQLite retention and VACUUM at 04:30 on day 1.

@@ -293,13 +293,25 @@ if (!file_exists(DBFILE)) {
                 <form @submit.prevent="submitFormSubscription">
                     <div class="mb-3">
                         <label for="subscriptionForm" class="form-label">Teisinė forma</label>
-                        <select id="subscriptionForm" class="form-select" x-model="formSubscription.form_kodas" required>
+                        <select id="subscriptionForm" class="form-select" x-model="formSubscription.form_kodas"
+                            @change="refreshFormSubscriptionCount" required>
                             <option value="">Pasirinkite teisinę formą</option>
                             <template x-for="form in legalForms" :key="form.form_kodas">
                                 <option :value="form.form_kodas" x-text="form.form_pav_ilgas"></option>
                             </template>
                         </select>
                     </div>
+                    <p class="text-muted" x-show="formSubscriptionCountLoading">Skaičiuojama...</p>
+                    <div class="alert alert-info" x-show="formSubscriptionEntityCount !== null">
+                        Šiuo metu šiai formai yra
+                        <strong x-text="formSubscriptionEntityCount"></strong> aktyvių juridinių asmenų.
+                        Formos pranešimai sujungiami į vieną laišką kiekvienam RC žurnalui.
+                    </div>
+                    <div class="alert alert-warning" x-show="formSubscriptionCountError" x-text="formSubscriptionCountError"></div>
+                    <p class="text-muted">
+                        Atskiri juridinio asmens pranešimai ribojami iki
+                        <?= (int) SUBSCRIPTION_EMAIL_DAILY_LIMIT ?> laiškų per dieną; viršijus ribą jie sujungiami į suvestinę.
+                    </p>
                     <div class="mb-3">
                         <label for="formSubscriberEmail" class="form-label">Jūsų el. pašto adresas</label>
                         <input type="email" class="form-control" id="formSubscriberEmail" x-model="formSubscription.email" required>

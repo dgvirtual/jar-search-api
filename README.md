@@ -82,6 +82,19 @@ To update the app regularly with the newest data some cronjobs need to be added 
 
 TODO: info to be added.
 
+### Subscriber notification delivery
+
+Legal-form subscriptions receive one digest per Registrų centras journal rather than
+one email per matching legal person. The subscription form shows the current number
+of active persons in the selected form. Individual-person subscriptions are limited
+to `SUBSCRIPTION_EMAIL_DAILY_LIMIT` separate alerts per recipient per day; further
+alerts are grouped into a digest. `EMAIL_SEND_BATCH_LIMIT` caps messages sent in a
+single sender run.
+
+Schedule `data/sendEmails.php run` regularly so messages remaining after a batch are
+sent later. For example, the supplied [crontab](./crontab.example) runs it every
+five minutes. Existing pending notifications are retained and grouped when sent.
+
 ## Database health and retention
 
 Install the `sqlite3` command-line tool to run these read-only checks. Replace the

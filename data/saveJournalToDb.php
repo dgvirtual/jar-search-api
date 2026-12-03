@@ -9,6 +9,8 @@ if (!isset($db)) {
     $db = new mySQLite3(DBFILE);
 }
 ensureSubscriptionSchema($db);
+require_once(BASE_DIR . 'common/notification-functions.php');
+ensureNotificationSchema($db);
 
 // input html
 $html = file_get_contents(BASE_DIR . 'writable/contents.html');
@@ -40,66 +42,19 @@ foreach ($entities as $entity) {
 }
 
 log_message('info', 'Retrieving today\'s journal entries');
-
-// Select all journal entries added today
 $journalQuery = $db->prepare('SELECT * FROM journal WHERE created_at LIKE :created_at');
 $journalQuery->bindValue(':created_at', date('Y-m-d') . ' %', SQLITE3_TEXT);
 $journalResults = $journalQuery->execute();
-
-$countEmailsToBeSent = 0;
+if (!$journalResults) {
+    throw new RuntimeException('Could not retrieve journal entries: ' . $db->lastErrorMsg());
+}
+$journalEntries = [];
+while ($journalEntry = $journalResults->fetchArray(SQLITE3_ASSOC)) {
+    $journalEntries[] = $journalEntry;
+}
 
 log_message('info', 'Start filling notifications table');
-
-while ($journalEntry = $journalResults->fetchArray(SQLITE3_ASSOC)) {
-    // Retrieve all subscriptions matching the ja_kodas of the journal entry
-    $subscriptionsQuery = $db->prepare('
-        SELECT s.*
-        FROM subscriptions s
-        LEFT JOIN persons p ON p.ja_kodas = :ja_kodas
-        WHERE s.verified = 1
-          AND (
-              (s.subscription_type = \'person\' AND s.ja_kodas = :ja_kodas)
-              OR
-              (s.subscription_type = \'form\' AND s.form_kodas = p.form_kodas)
-          )
-    ');
-    $subscriptionsQuery->bindValue(':ja_kodas', $journalEntry['ja_kodas'], SQLITE3_INTEGER);
-    $subscriptionsResults = $subscriptionsQuery->execute();
-
-    while ($subscription = $subscriptionsResults->fetchArray(SQLITE3_ASSOC)) {
-        // Form the notification content
-        $subject = "Naujas pranešimas apie juridinį asmenį " . $journalEntry['ja_pavadinimas'];
-        $content = "<strong>Pranešimas:</strong><br> " . trim($journalEntry['content']);
-        $content .= '<br><br>RC informacinių pranešimų žurnalo numeris: ' . $journalEntry['journal_no'];
-        $content .= '<br><br>Žurnalo sekcija: <strong>' . $journalEntry['section'] . '</strong>';
-        $content .= '<br><br><a href="' . RC_WEB . JOURNAL_LIST_URL . '">RC žurnalų puslapis</a>';
-
-        // Check if a similar notification already exists
-        $existingNotificationQuery = $db->prepare('SELECT COUNT(*) AS count FROM notifications WHERE email = :email AND person = :person AND subject = :subject');
-        $existingNotificationQuery->bindValue(':email', $subscription['email'], SQLITE3_TEXT);
-        $existingNotificationQuery->bindValue(':person', $subscription['ja_kodas'], SQLITE3_TEXT);
-        $existingNotificationQuery->bindValue(':subject', $subject, SQLITE3_TEXT);
-        $existingNotificationResult = $existingNotificationQuery->execute()->fetchArray(SQLITE3_ASSOC);
-
-        if ($existingNotificationResult['count'] > 0) {
-            continue;
-        }
-
-        // Prepare and execute the insert query for notifications
-        $notificationQuery = $db->prepare('
-            INSERT INTO notifications (email, person, subject, content, created_at)
-            VALUES (:email, :person, :subject, :content, :created_at)
-        ');
-        $notificationQuery->bindValue(':email', $subscription['email'], SQLITE3_TEXT);
-        $notificationQuery->bindValue(':person', $subscription['ja_kodas'], SQLITE3_TEXT);
-        $notificationQuery->bindValue(':subject', $subject, SQLITE3_TEXT);
-        $notificationQuery->bindValue(':content', $content, SQLITE3_TEXT);
-        $notificationQuery->bindValue(':created_at', date('Y-m-d H:i:s'), SQLITE3_TEXT);
-        $notificationQuery->execute();
-
-        $countEmailsToBeSent++;
-    }
-}
+$countEmailsToBeSent = queueJournalNotifications($db, $journalEntries);
 
 //count subscriptions
 $verifiedCountQuery = $db->query('SELECT COUNT(*) AS verified_count FROM subscriptions WHERE verified = 1');

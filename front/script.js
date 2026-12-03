@@ -40,6 +40,9 @@ function legalPersonApp() {
             form_kodas: '',
             email: ''
         },
+        formSubscriptionEntityCount: null,
+        formSubscriptionCountLoading: false,
+        formSubscriptionCountError: '',
         legalPersonIds: '',
         legalPersonTitle: '',
         legalPersonAddr: '',
@@ -107,6 +110,28 @@ function legalPersonApp() {
                 }
             } catch (error) {
                 this.showToast('Įvyko klaida.', 'danger');
+            }
+        },
+
+        async refreshFormSubscriptionCount() {
+            this.formSubscriptionEntityCount = null;
+            this.formSubscriptionCountError = '';
+            if (!this.formSubscription.form_kodas) {
+                return;
+            }
+
+            this.formSubscriptionCountLoading = true;
+            try {
+                const response = await fetch(`subscribe.php?form_count=${encodeURIComponent(this.formSubscription.form_kodas)}`);
+                const result = await response.json();
+                if (!response.ok || result.status_code !== 200 || !Number.isInteger(result.data.active_entities)) {
+                    throw new Error(result.status_message || 'Nepavyko gauti juridinių asmenų skaičiaus.');
+                }
+                this.formSubscriptionEntityCount = result.data.active_entities;
+            } catch (error) {
+                this.formSubscriptionCountError = error.message || 'Nepavyko gauti juridinių asmenų skaičiaus.';
+            } finally {
+                this.formSubscriptionCountLoading = false;
             }
         },
 

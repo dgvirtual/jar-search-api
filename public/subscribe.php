@@ -6,12 +6,32 @@ require_once(__DIR__ . '/../config.php');
 require_once(BASE_DIR . 'common/functions.php');
 require_once(BASE_DIR . 'back/api-functions.php');
 require_once(BASE_DIR . 'common/classes.php');
+require_once(BASE_DIR . 'common/notification-functions.php');
 
 // Connect to the database
 if (!isset($db)) {
     $db = new mySQLite3(DBFILE);
 }
 ensureSubscriptionSchema($db);
+
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['form_count'])) {
+    $formCode = filter_var($_GET['form_count'], FILTER_VALIDATE_INT);
+    if ($formCode === false || $formCode < 1) {
+        respond(400, 'Neteisingas teisinės formos kodas');
+    }
+    $formQuery = $db->prepare('SELECT 1 FROM forms WHERE form_kodas = :form_kodas');
+    if (!$formQuery) {
+        throw new RuntimeException('Could not prepare legal form lookup: ' . $db->lastErrorMsg());
+    }
+    $formQuery->bindValue(':form_kodas', $formCode, SQLITE3_INTEGER);
+    $formResult = $formQuery->execute();
+    if (!$formResult || !$formResult->fetchArray(SQLITE3_ASSOC)) {
+        respond(404, 'Teisinė forma nerasta');
+    }
+    respond(200, 'Teisinės formos juridinių asmenų skaičius', [
+        'active_entities' => getFormSubscriptionEntityCount($db, (int) $formCode),
+    ]);
+}
 
 $buttonBlock = '<div class="btn-group">
                     <a href="' . BASE_URL . '" class="btn btn-primary">Į svetainę</a>
@@ -59,8 +79,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['verify']) && (isset($_G
             $formQuery = $db->prepare('SELECT * FROM forms WHERE form_kodas = :form_kodas');
             $formQuery->bindValue(':form_kodas', $subscription['form_kodas'], SQLITE3_INTEGER);
             $form = $formQuery->execute()->fetchArray(SQLITE3_ASSOC);
-            $details = '<li><strong>Teisinė forma:</strong> ' . htmlspecialchars($form['form_pav_ilgas'] ?? '') . '</li>';
-            $confirmationText = 'Jūs sėkmingai užsiprenumeravote visų šios teisinės formos juridinių asmenų pranešimus.';
+            $formEntityCount = getFormSubscriptionEntityCount($db, (int) $subscription['form_kodas']);
+            $details = '<li><strong>Teisinė forma:</strong> ' . htmlspecialchars($form['form_pav_ilgas'] ?? '') . '</li>'
+                . '<li><strong>Šiuo metu aktyvių juridinių asmenų:</strong> ' . $formEntityCount . '</li>';
+            $confirmationText = 'Jūs sėkmingai užsiprenumeravote šios teisinės formos juridinių asmenų pranešimus. '
+                . 'Formos pranešimai sujungiami į vieną laišką kiekvienam RC žurnalui.';
         } else {
             $personQuery = $db->prepare('SELECT * FROM persons WHERE ja_kodas = :ja_kodas');
             $personQuery->bindValue(':ja_kodas', $ja_kodas, SQLITE3_INTEGER);
@@ -117,6 +140,7 @@ if ($subscriptionType === 'form') {
         respond(404, 'Teisinė forma nerasta');
     }
     $targetName = $result['form_pav_ilgas'];
+    $formEntityCount = getFormSubscriptionEntityCount($db, $form_kodas);
     $dublicates = $db->prepare('SELECT * FROM subscriptions WHERE form_kodas = :target AND email = :email AND verified = 1');
     $dublicates->bindValue(':target', $form_kodas, SQLITE3_INTEGER);
 } else {
@@ -182,6 +206,13 @@ if ($foundDuplicates = $dublicatesResult->fetchArray(SQLITE3_ASSOC)) {
     $subject = 'Patvirtinkite informacijos prenumeratą';
     $message = 'Sveiki,<br><br>';
     $message .= 'Jūsų el. paštas buvo nurodytas svetainėje „Juridinių asmenų paieška“ prenumeruojant <strong>' . $targetName .  '</strong> informaciją.<br>';
+    if ($subscriptionType === 'form') {
+        $message .= 'Šiuo metu šiai teisinei formai yra ' . $formEntityCount
+            . ' aktyvių juridinių asmenų. Šis skaičius gali keistis.<br>';
+        $message .= 'Pranešimai apie šią teisinę formą sujungiami į vieną laišką kiekvienam Registrų centro žurnalui. '
+            . 'Atskiri juridinio asmens pranešimai ribojami iki ' . SUBSCRIPTION_EMAIL_DAILY_LIMIT
+            . ' laiškų per dieną; viršijus ribą jie sujungiami į suvestinę.<br>';
+    }
     $message .= 'Galima sudaryti ne daugiau nei  (' . SUBSCRIPTION_LIMIT . ') nemokamų juridinių asmenų informacinių pranešimų prenumeratų. <br>';
     //$message .= 'Prenumeratos teikiamos be tikslumo ar išsamumo garantijų.<br><br>';
     $message .= 'Prašome patvirtinti prenumeratą paspaudžiant šią nuorodą:<br>';

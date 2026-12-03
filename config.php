@@ -108,6 +108,14 @@ if (!defined("SUBSCRIPTION_LIMIT")) {
     define("SUBSCRIPTION_LIMIT", "10");
 }
 
+if (!defined("SUBSCRIPTION_EMAIL_DAILY_LIMIT")) {
+    define("SUBSCRIPTION_EMAIL_DAILY_LIMIT", 5);
+}
+
+if (!defined("EMAIL_SEND_BATCH_LIMIT")) {
+    define("EMAIL_SEND_BATCH_LIMIT", 5);
+}
+
 /***********************************************************************
  *** Beyond this point you will probably not have to change anything ***
  ***********************************************************************/
