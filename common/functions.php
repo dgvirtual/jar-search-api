@@ -44,6 +44,56 @@ function extractEmail($string)
     return null;
 }
 
+/*
+* Fold a text value for case-insensitive search.
+*
+* The result is stored in the *_lc columns next to ja_pavadinimas / adresas and
+* queried with a plain LIKE. Doing the folding once at write time means the
+* search does not need a PHP LOWER() callback for every row of the table, which
+* was the single biggest cost of a search query.
+*
+* mb_strtolower() is used (not SQLite's built-in lower()) because SQLite folds
+* ASCII only, while Lithuanian names contain Ą/Č/Ę/Ė/Į/Š/Ų/Ū/Ž.
+*/
+function search_fold(?string $value): ?string
+{
+    if ($value === null) {
+        return null;
+    }
+    $value = mb_strtolower($value, 'UTF-8');
+    // Normalise non-breaking spaces so multi-word values match "%word word%".
+    $value = str_replace(["\xC2\xA0", "\xE2\x80\xAF"], ' ', $value);
+    return preg_replace('/\s+/u', ' ', $value);
+}
+
+/*
+* Normalise a text value into lower-case words separated by single spaces.
+*
+* Punctuation becomes a word separator, so "Trakų g. 8-5" becomes
+* "trakų g 8 5". Stored padded with spaces (" trakų g 8 5 ") in
+* adresas_norm, which lets a search token be matched with a plain
+* LIKE '% token %' and keeps the old whole-word semantics instead of
+* matching the token inside a longer word.
+*/
+function search_normalize(?string $value): ?string
+{
+    if ($value === null) {
+        return null;
+    }
+    $value = preg_replace('/[^\p{L}\p{N}]+/u', ' ', search_fold($value));
+    return trim(preg_replace('/\s+/u', ' ', $value));
+}
+
+/*
+* The value stored in a normalised search column: space-separated words with
+* one leading and one trailing space, so "% token %" always sees a boundary.
+*/
+function search_normalize_stored(?string $value): string
+{
+    $value = search_normalize($value);
+    return ' ' . ($value ?? '') . ' ';
+}
+
 function emailAdmin($subject, $message): bool
 {
     $headers = "From: " . FROM_EMAIL;

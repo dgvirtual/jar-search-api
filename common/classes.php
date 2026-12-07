@@ -58,6 +58,11 @@ class mySQlite3 extends SQLite3
 
         // set timeout for database operations
         $this->exec('PRAGMA busy_timeout = 2000;');
+        // read-side tuning: the database is ~170 MB and read-mostly, so let
+        // SQLite use memory instead of its 2 MB default page cache
+        $this->exec('PRAGMA temp_store = MEMORY;');
+        $this->exec('PRAGMA cache_size = -32768;'); // 32 MB per connection
+        $this->exec('PRAGMA mmap_size = 268435456;'); // map up to 256 MB of the file
     }
 
     public function getExecutionTime(): float
@@ -482,7 +487,7 @@ class mySQlite3 extends SQLite3
         }
 
         // Prepare update statement for persons table
-        $updateStmt = $this->prepare('UPDATE persons SET ja_pavadinimas = :ja_pavadinimas WHERE ja_kodas = :ja_kodas');
+        $updateStmt = $this->prepare('UPDATE persons SET ja_pavadinimas = :ja_pavadinimas, ja_pavadinimas_lc = :ja_pavadinimas_lc WHERE ja_kodas = :ja_kodas');
 
         // Iterate through results and update persons table
         $noUpdated = 0;
@@ -492,6 +497,7 @@ class mySQlite3 extends SQLite3
 
             // Bind parameters and execute update statement
             $updateStmt->bindValue(':ja_pavadinimas', $ja_pavadinimas, SQLITE3_TEXT);
+            $updateStmt->bindValue(':ja_pavadinimas_lc', search_fold($ja_pavadinimas), SQLITE3_TEXT);
             $updateStmt->bindValue(':ja_kodas', $ja_kodas, SQLITE3_INTEGER);
             $updateStmt->execute();
             $noUpdated++;
@@ -722,10 +728,17 @@ class import
                 stat_kodas INTEGER,
                 stat_data_nuo TEXT,
                 isreg_data TEXT,
-                formavimo_data TEXT
+                formavimo_data TEXT,
+                ja_pavadinimas_lc TEXT,
+                adresas_norm TEXT
             )",
             "CREATE INDEX idx_ja_pavadinimas ON persons(ja_pavadinimas COLLATE utf8_lithuanian_ci)",
             "CREATE INDEX idx_adresas ON persons(adresas COLLATE utf8_lithuanian_ci)",
+            // filters used by the API: status, legal form and registration dates
+            "CREATE INDEX idx_persons_stat ON persons(stat_kodas)",
+            "CREATE INDEX idx_persons_form ON persons(form_kodas)",
+            "CREATE INDEX idx_persons_ja_reg ON persons(ja_reg_data)",
+            "CREATE INDEX idx_persons_isreg ON persons(isreg_data)",
         ],
         "individual" => [
             "CREATE TABLE IF NOT EXISTS individual (
@@ -897,6 +910,9 @@ class import
             ];
         }
 
+        // let SQLite refresh its planner statistics after a bulk load
+        $this->db->exec('PRAGMA optimize');
+
         return [
             'success' => true,
             'message' => 'Table filled successfully',
@@ -914,8 +930,8 @@ class import
         // ja_kodas | ja_pavadinimas | adresas | ja_reg_data | form_kodas | form_pavadinimas | stat_kodas | stat_pavadinimas | stat_data_nuo | formavimo_data
         $this->db->exec("BEGIN TRANSACTION");
         $stmt = $this->db->prepare("INSERT INTO persons 
-        (ja_kodas, ja_pavadinimas, adresas, ja_reg_data, form_kodas, stat_kodas, stat_data_nuo, formavimo_data)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+        (ja_kodas, ja_pavadinimas, adresas, ja_reg_data, form_kodas, stat_kodas, stat_data_nuo, formavimo_data, ja_pavadinimas_lc, adresas_norm)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         foreach ($rows as $data) {
             $stmt->bindValue(1, $data[0], SQLITE3_INTEGER); // ja_kodas
             $stmt->bindValue(2, $data[1], SQLITE3_TEXT);    // ja_pvadinimas
@@ -927,6 +943,8 @@ class import
             //$stmt->bindValue(8, $data[7], SQLITE3_TEXT);    // stat_pavadinimas  formavimo_data/text | pabaiga
             $stmt->bindValue(7, $data[8], SQLITE3_TEXT);    // stat_data_nuo
             $stmt->bindValue(8, $data[9], SQLITE3_TEXT);   // formavimo_data
+            $stmt->bindValue(9, search_fold($data[1]), SQLITE3_TEXT); // ja_pavadinimas_lc
+            $stmt->bindValue(10, search_normalize_stored($data[2]), SQLITE3_TEXT); // adresas_norm
             $stmt->execute();
         }
 
@@ -948,7 +966,7 @@ class import
         // ja_kodas | ja_pavadinimas | adresas | ja_reg_data | form_kodas | form_pavadinimas | isreg_data | formavimo_data
 
         $this->db->exec("BEGIN TRANSACTION");
-        $stmt = $this->db->prepare("INSERT INTO persons (ja_kodas, ja_pavadinimas, adresas, ja_reg_data, form_kodas, isreg_data, formavimo_data, stat_kodas, stat_data_nuo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        $stmt = $this->db->prepare("INSERT INTO persons (ja_kodas, ja_pavadinimas, adresas, ja_reg_data, form_kodas, isreg_data, formavimo_data, stat_kodas, stat_data_nuo, ja_pavadinimas_lc, adresas_norm) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         foreach ($rows as $data) {
             $stmt->bindValue(1, $data[0], SQLITE3_INTEGER); // ja_kodas            
             $stmt->bindValue(2, $data[1], SQLITE3_TEXT);    // ja_pvadinimas
@@ -961,6 +979,8 @@ class import
             $stmt->bindValue(8, 10, SQLITE3_INTEGER);    // stat_kodas - iš statusų lent
             //$stmt->bindValue(10, 'Išregistruotas', SQLITE3_TEXT);    // stat_pavadinimas
             $stmt->bindValue(9, $data[6], SQLITE3_TEXT);   // stat_data_nuo = išreg data
+            $stmt->bindValue(10, search_fold($data[1]), SQLITE3_TEXT); // ja_pavadinimas_lc
+            $stmt->bindValue(11, search_normalize_stored($data[2]), SQLITE3_TEXT); // adresas_norm
             $stmt->execute();
         }
 

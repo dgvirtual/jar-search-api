@@ -163,8 +163,8 @@ foreach ($entities as $entity) {
 
         // Prepare the insert query
         $query = $db->prepare('
-            INSERT INTO persons (ja_kodas, ja_pavadinimas, adresas, form_kodas, stat_kodas, stat_data_nuo, ja_reg_data, formavimo_data) 
-            VALUES (:ja_kodas, :ja_pavadinimas, :adresas, :form_kodas, :stat_kodas, :stat_data_nuo, :ja_reg_data, :formavimo_data)
+            INSERT INTO persons (ja_kodas, ja_pavadinimas, adresas, form_kodas, stat_kodas, stat_data_nuo, ja_reg_data, formavimo_data, ja_pavadinimas_lc, adresas_norm) 
+            VALUES (:ja_kodas, :ja_pavadinimas, :adresas, :form_kodas, :stat_kodas, :stat_data_nuo, :ja_reg_data, :formavimo_data, :ja_pavadinimas_lc, :adresas_norm)
         ');
 
 
@@ -177,6 +177,8 @@ foreach ($entities as $entity) {
         $query->bindValue(':stat_data_nuo', $entity['ja_reg_data'], SQLITE3_TEXT);
         $query->bindValue(':ja_reg_data', $entity['ja_reg_data'], SQLITE3_TEXT);
         $query->bindValue(':formavimo_data', $entity['ja_reg_data'], SQLITE3_TEXT);
+        $query->bindValue(':ja_pavadinimas_lc', search_fold($entity['ja_pavadinimas']), SQLITE3_TEXT);
+        $query->bindValue(':adresas_norm', search_normalize_stored($entity['adresas']), SQLITE3_TEXT);
 
         // Execute the insert query
         $result = $query->execute();
@@ -200,11 +202,15 @@ foreach ($entities as $entity) {
         // Add fields to query only if they have a value
         if (!empty($entity['ja_pavadinimas'])) {
             $set_clauses[] = 'ja_pavadinimas = :ja_pavadinimas';
+            $set_clauses[] = 'ja_pavadinimas_lc = :ja_pavadinimas_lc';
             $bind_values[':ja_pavadinimas'] = $entity['ja_pavadinimas'];
+            $bind_values[':ja_pavadinimas_lc'] = search_fold($entity['ja_pavadinimas']);
         }
         if (!empty($entity['adresas'])) {
             $set_clauses[] = 'adresas = :adresas';
+            $set_clauses[] = 'adresas_norm = :adresas_norm';
             $bind_values[':adresas'] = $entity['adresas'];
+            $bind_values[':adresas_norm'] = search_normalize_stored($entity['adresas']);
         }
         if (!empty($entity['form_kodas'])) {
             $set_clauses[] = 'form_kodas = :form_kodas';
