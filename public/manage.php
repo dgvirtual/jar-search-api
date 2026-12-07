@@ -169,9 +169,22 @@ if (($subscriptionData['manageKey'] !== '' && $subscriptionData['manageKey'] ===
         $startString = 'Prenumeratų neturite, arba verifikavimo kodas nebegalioja. ';
     }
 
-    $displayMessage = '<p> ' . $startString . '<br> Jei prenumeratų turite, el. laiškas buvo išsiųstas adresu ' . htmlspecialchars($email) . ' su nuoroda kurią paspaudę galėsite tvarkyti prenumeratas.</p>';
+    if ($subscriptionData['count'] === 0) {
+        // No verified subscriptions: there is nothing to manage, so no email
+        // is sent. Do not claim otherwise - the previous `count === 0 ||
+        // emailSubscriber(...)` shortcut skipped sending while still showing
+        // the "email was sent" panel.
+        $htmlContent = '
+        <div class="container my-5" style="max-width: 900px;">
+            <div class="alert alert-warning mt-5" role="alert">
+                <h4 class="alert-heading">Prenumeratų tvarkymo nuorodos</h4>
+                <p>Šiuo el. pašto adresu patvirtintų prenumeratų nėra, todėl nuorodos nesiuntėme. Pirmiausia prenumeruokite naujienas paieškos puslapyje.</p>
+                ' . $buttonBlock . '
+            </div>
+        </div>';
+    } elseif (emailSubscriber($email, $subject, $message)) {
+        $displayMessage = '<p> ' . $startString . '<br> El. laiškas buvo išsiųstas adresu ' . htmlspecialchars($email) . ' su nuoroda kurią paspaudę galėsite tvarkyti prenumeratas.</p>';
 
-    if ($subscriptionData['count'] === 0 || emailSubscriber($email, $subject, $message)) {
         $htmlContent = '
         <div class="container my-5">
             <div class="alert alert-info mt-5" role="alert">
