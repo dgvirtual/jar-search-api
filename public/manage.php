@@ -158,11 +158,9 @@ if (($subscriptionData['manageKey'] !== '' && $subscriptionData['manageKey'] ===
             </form>
         </div>';
 } else {
-    // Display a button to send an email with the updated key
-    $subject = 'Tvarkykite savo prenumeratas';
-    $message = 'Prenumeratas galite tvarkyti pasinaudoję šia nuoroda (nuoroda galios iki pirmo prenumeratų pakeitimo):<br>';
-    $message .= '<a href="' . BASE_URL . 'manage.php?email=' . urlencode($email) . '&key=' . $subscriptionData['manageKey'] . '">Tvarkyti prenumeratas</a>';
-
+    // No management session and no valid key: mail the address a manage link.
+    // The page itself stays deliberately ambiguous - whether the address has
+    // subscriptions is only ever revealed inside the mailbox.
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && $key === null) {
         $startString = 'Pateikėte prašymą dėl tvarkymo nuorodos gavimo. ';
     } else {
@@ -170,20 +168,21 @@ if (($subscriptionData['manageKey'] !== '' && $subscriptionData['manageKey'] ===
     }
 
     if ($subscriptionData['count'] === 0) {
-        // No verified subscriptions: there is nothing to manage, so no email
-        // is sent. Do not claim otherwise - the previous `count === 0 ||
-        // emailSubscriber(...)` shortcut skipped sending while still showing
-        // the "email was sent" panel.
-        $htmlContent = '
-        <div class="container my-5" style="max-width: 900px;">
-            <div class="alert alert-warning mt-5" role="alert">
-                <h4 class="alert-heading">Prenumeratų tvarkymo nuorodos</h4>
-                <p>Šiuo el. pašto adresu patvirtintų prenumeratų nėra, todėl nuorodos nesiuntėme. Pirmiausia prenumeruokite naujienas paieškos puslapyje.</p>
-                ' . $buttonBlock . '
-            </div>
-        </div>';
-    } elseif (emailSubscriber($email, $subject, $message)) {
-        $displayMessage = '<p> ' . $startString . '<br> El. laiškas buvo išsiųstas adresu ' . htmlspecialchars($email) . ' su nuoroda kurią paspaudę galėsite tvarkyti prenumeratas.</p>';
+        // Nothing to manage, so there is no key to build a link from - but the
+        // address still gets an explanation instead of silence.
+        $subject = 'Prenumeratų tvarkymo užklausa';
+        $message = 'Svetainėje „Juridinių asmenų paieška“ buvo paprašyta šio el. pašto adreso prenumeratų tvarkymo nuorodos.<br><br>';
+        $message .= 'Deja, šiuo adresu patvirtintų prenumeratų nėra, todėl nuorodos pateikti negalime. '
+            . 'Jei norite gauti pranešimus, grįžkite į paieškos puslapį ir paspauskite varpelio ženklą ties norimu juridiniu asmeniu arba pasirinkite teisinę formą.<br><br>'
+            . 'Jei šio prašymo neteikėte, laišką galite ignoruoti.';
+    } else {
+        $subject = 'Tvarkykite savo prenumeratas';
+        $message = 'Prenumeratas galite tvarkyti pasinaudoję šia nuoroda (nuoroda galios iki pirmo prenumeratų pakeitimo):<br>';
+        $message .= '<a href="' . BASE_URL . 'manage.php?email=' . urlencode($email) . '&key=' . $subscriptionData['manageKey'] . '">Tvarkyti prenumeratas</a>';
+    }
+
+    if (emailSubscriber($email, $subject, $message)) {
+        $displayMessage = '<p> ' . $startString . '<br> Jei prenumeratų turite, el. laiške, išsiųstame adresu ' . htmlspecialchars($email) . ', rasite nuorodą, kurią paspaudę galėsite tvarkyti prenumeratas.</p>';
 
         $htmlContent = '
         <div class="container my-5">
