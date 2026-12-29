@@ -147,7 +147,7 @@ foreach ($tables as $value) {
     
 }
 
-$db->saveProgress('96', '100', 'Skrapinimas individualių įmonių duomenims išjungtas');
+$db->saveProgress('96', '100', 'Individualių įmonių pavadinimai bus atnaujinami pagal tvarkaraštį');
 usleep(500000);
 $db->saveProgress('100', '100', 'Duomenų importavimas baigtas');
 echo 'DATA IMPORT DONE, NOW RELOAD THE PAGE';

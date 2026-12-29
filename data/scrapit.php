@@ -40,16 +40,6 @@ if (!isset($db)) {
 $sendEmail = ((isset($argv[1]) && in_array('sendemail', $argv)) || isset($_GET['sendemail']));
 
 if (isset($argv[1]) && in_array('update', $argv)) {
-    // Individual-enterprise scraping is disabled. Keep the legacy implementation
-    // below for reference and for a possible future re-enable.
-    $message .= "Individualių įmonių duomenų skrapinimas išjungtas; veiksmas neatliekamas.\n";
-    if ($sendEmail) {
-        emailAdmin($subject, $message);
-    } else {
-        echo $message;
-    }
-    exit;
-
     $total = false;
     if (in_array('ifnewmonth', $argv)) {
         $message .= "Tikrinama, ar reikia daryti kasmėnesinį individualių įmonių ir komanditinių ūkinių bendrijų pavadinimų atnaujinimą..." . "\n";
@@ -177,6 +167,12 @@ if (empty($proxy)) {
 
 $newEntry = $db->getOldestIndividualEntry();
 
+if (empty($newEntry)) {
+    echo "No unresolved individual-enterprise names to scrape.\n";
+    $db->close();
+    exit;
+}
+
 $url = $proxy['value'] . RC_WEB . SCRAP_URL . $newEntry['ja_kodas'];
 
 if (isset($_GET['debug']) || isset($argv[1]) && in_array('debug', $argv)) {
@@ -186,7 +182,8 @@ if (isset($_GET['debug']) || isset($argv[1]) && in_array('debug', $argv)) {
 
 $content = getPageContent($url);
 
-$result = retrieveInfo($content, $newEntry['ja_kodas']);
+$genericNames = array_filter([$newEntry['form_pav_ilgas']]);
+$result = retrieveInfo($content, $newEntry['ja_kodas'], $genericNames);
 
 if (isset($_GET['debug']) || isset($argv[1]) && in_array('debug', $argv)) {
     var_dump(['result: ', $result]);
@@ -198,7 +195,7 @@ if ($result['status'] === 'Success') {
 } elseif ($result['status'] === 'Limit exceeded' || $result['status'] === 'Repeat') {
     // disable that proxy
     $db->updateSetting('stop_' . $proxy['name'], true, 'bool');
-} elseif ($result['status'] === 'Not found') {
+} elseif ($result['status'] === 'Not found' || $result['status'] === 'Generic name') {
     $db->insertUpdateIndividualEntry($result['data'], is_null($newEntry['tikr_data']));
     $db->touchSetting($proxy['name']);
 } // else: do nothing: cases of ""

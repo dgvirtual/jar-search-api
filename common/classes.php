@@ -381,10 +381,17 @@ class mySQlite3 extends SQLite3
 
     public function getOldestIndividualEntry()
     {
-        // where lists the codes of legal forms to search
-        $sql = "SELECT persons.ja_kodas, individual.tikr_data FROM persons
+        $sql = "SELECT persons.ja_kodas, individual.tikr_data, forms.form_pav_ilgas
+            FROM persons
             LEFT JOIN individual ON persons.ja_kodas = individual.ja_kodas
+            LEFT JOIN forms ON persons.form_kodas = forms.form_kodas
             WHERE persons.form_kodas IN (" . CODES_WITH_HIDDEN_NAMES . ")
+                AND (
+                    individual.ja_kodas IS NULL
+                    OR COALESCE(individual.tikr_statusas, '') != 'Success'
+                    OR TRIM(COALESCE(individual.ja_pavadinimas, '')) = ''
+                    OR TRIM(individual.ja_pavadinimas) = TRIM(forms.form_pav_ilgas)
+                )
             ORDER BY tikr_data ASC 
             LIMIT 1
         ";
@@ -468,10 +475,27 @@ class mySQlite3 extends SQLite3
     {
         // Prepare and execute query to fetch relevant entries from individual table
         if ($total) {
-            $stmt = $this->prepare('SELECT ja_kodas, ja_pavadinimas FROM individual WHERE tikr_statusas = "Success"');
+            $stmt = $this->prepare("
+                SELECT individual.ja_kodas, individual.ja_pavadinimas
+                FROM individual
+                JOIN persons ON persons.ja_kodas = individual.ja_kodas
+                LEFT JOIN forms ON forms.form_kodas = persons.form_kodas
+                WHERE individual.tikr_statusas = 'Success'
+                    AND TRIM(COALESCE(individual.ja_pavadinimas, '')) != ''
+                    AND TRIM(individual.ja_pavadinimas) != TRIM(COALESCE(forms.form_pav_ilgas, ''))
+            ");
         } else {
             $yesterday = date('Y-m-d', strtotime('-1 day'));
-            $stmt = $this->prepare('SELECT ja_kodas, ja_pavadinimas FROM individual WHERE tikr_data = :yesterday AND tikr_statusas = "Success"');
+            $stmt = $this->prepare("
+                SELECT individual.ja_kodas, individual.ja_pavadinimas
+                FROM individual
+                JOIN persons ON persons.ja_kodas = individual.ja_kodas
+                LEFT JOIN forms ON forms.form_kodas = persons.form_kodas
+                WHERE individual.tikr_data = :yesterday
+                    AND individual.tikr_statusas = 'Success'
+                    AND TRIM(COALESCE(individual.ja_pavadinimas, '')) != ''
+                    AND TRIM(individual.ja_pavadinimas) != TRIM(COALESCE(forms.form_pav_ilgas, ''))
+            ");
             $stmt->bindValue(':yesterday', $yesterday, SQLITE3_TEXT);
         }
         $result = $stmt->execute();
@@ -527,29 +551,51 @@ class mySQlite3 extends SQLite3
 
     public function getIndividualRecordCounts()
     {
-        // Get the total number of records in the table
-        $result = $this->query('SELECT COUNT(*) as count FROM Individual');
+        $resolvedName = "
+            individual.tikr_statusas = 'Success'
+            AND TRIM(COALESCE(individual.ja_pavadinimas, '')) != ''
+            AND TRIM(individual.ja_pavadinimas) != TRIM(COALESCE(forms.form_pav_ilgas, ''))
+        ";
+
+        $result = $this->query("
+            SELECT COUNT(*) AS count
+            FROM individual
+            JOIN persons ON persons.ja_kodas = individual.ja_kodas
+            LEFT JOIN forms ON forms.form_kodas = persons.form_kodas
+            WHERE $resolvedName
+        ");
         $row = $result->fetchArray(SQLITE3_ASSOC);
         $totalRecords = $row['count'];
 
-        // Get the current date in Y-m-d format
         $todayDate = date('Y-m-d');
-
-        // Get the number of records created today
-        $stmt = $this->prepare('SELECT COUNT(*) as count FROM Individual WHERE tikr_data = :todayDate');
+        $stmt = $this->prepare("
+            SELECT COUNT(*) AS count
+            FROM individual
+            JOIN persons ON persons.ja_kodas = individual.ja_kodas
+            LEFT JOIN forms ON forms.form_kodas = persons.form_kodas
+            WHERE individual.tikr_data = :todayDate AND $resolvedName
+        ");
         $stmt->bindValue(':todayDate', $todayDate, SQLITE3_TEXT);
         $result = $stmt->execute();
         $row = $result->fetchArray(SQLITE3_ASSOC);
         $recordsToday = $row['count'];
 
-        // Get the number of records still undone
-        $stmt2 = $this->prepare('
+        $codes = array_map('trim', explode(',', CODES_WITH_HIDDEN_NAMES));
+        $codePlaceholders = array_map(static fn($index) => ':code' . $index, array_keys($codes));
+        $stmt2 = $this->prepare("
             SELECT COUNT(*) as count 
             FROM persons 
             LEFT JOIN individual ON individual.ja_kodas = persons.ja_kodas
-            WHERE form_kodas IN (' . implode(', ', array_map(fn($code) => ":code{$code}", explode(', ', CODES_WITH_HIDDEN_NAMES))) . ') AND individual.tikr_data IS NULL
-        ');
-        foreach (explode(', ', CODES_WITH_HIDDEN_NAMES) as $index => $code) {
+            LEFT JOIN forms ON forms.form_kodas = persons.form_kodas
+            WHERE persons.form_kodas IN (" . implode(', ', $codePlaceholders) . ")
+                AND (
+                    individual.ja_kodas IS NULL
+                    OR COALESCE(individual.tikr_statusas, '') != 'Success'
+                    OR TRIM(COALESCE(individual.ja_pavadinimas, '')) = ''
+                    OR TRIM(individual.ja_pavadinimas) = TRIM(forms.form_pav_ilgas)
+                )
+        ");
+        foreach ($codes as $index => $code) {
             $stmt2->bindValue(":code{$index}", (int)$code, SQLITE3_INTEGER);
         }
         $result2 = $stmt2->execute();

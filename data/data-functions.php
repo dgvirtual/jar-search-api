@@ -4,14 +4,17 @@ if (count(get_included_files()) == 1) {
     die('This file is not meant to be accessed directly.');
 }
 
-function retrieveInfo($content, int $ja_kodas)
+function retrieveInfo($content, int $ja_kodas, array $genericNames = [])
 {
     // Search for specific strings
     $juridinisAsmuoFound = strpos($content, "Juridinis asmuo:");
     $rezultatuNerastaFound = strpos($content, "Rezultatų nerasta");
     $limitoVirsytasFound = strpos($content, "Jūs viršijote leistiną dienos limitą");
 
-    $person['ja_kodas'] = $ja_kodas;
+    $person = [
+        'ja_kodas' => $ja_kodas,
+        'ja_pavadinimas' => null,
+    ];
     // Return the appropriate result
     if ($juridinisAsmuoFound !== false) {
 
@@ -20,8 +23,13 @@ function retrieveInfo($content, int $ja_kodas)
         $endIndex = strpos($content, "</b>", $startIndex);
         if ($startIndex !== false && $endIndex !== false) {
 
-            $person['ja_pavadinimas'] = substr($content, $startIndex + 3, $endIndex - $startIndex - 3);
-            $person['tikr_statusas'] = 'Success';
+            $name = substr($content, $startIndex + 3, $endIndex - $startIndex - 3);
+            $name = html_entity_decode(strip_tags($name), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $name = trim(preg_replace('/\s+/', ' ', $name));
+            $person['ja_pavadinimas'] = $name;
+            $person['tikr_statusas'] = in_array($name, array_merge(['Individuali įmonė'], $genericNames), true)
+                ? 'Generic name'
+                : 'Success';
         } else {
             $person['tikr_statusas'] = 'Extraction error';
         }

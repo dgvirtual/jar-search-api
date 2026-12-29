@@ -29,7 +29,10 @@ if ($hour >= 9 && $hour <= 14) {
     $jobs[] = ['php ' . escapeshellarg(BASE_DIR . 'data/scrapjournal.php') . ' report sendemail', 'journal'];
 }
 
+$jobs[] = ['php ' . escapeshellarg(BASE_DIR . 'data/scrapit.php'), 'individual-scraper'];
+
 if ($hour === 23) {
+    $jobs[] = ['php ' . escapeshellarg(BASE_DIR . 'data/scrapit.php') . ' update', 'individual-update'];
     $jobs[] = ['php ' . escapeshellarg(BASE_DIR . 'data/scrapit.php') . ' report sendemail', 'daily-report'];
 }
 

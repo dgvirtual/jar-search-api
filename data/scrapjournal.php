@@ -261,8 +261,7 @@ foreach ($entities as $entity) {
         }
 
 
-        // Individual-enterprise scraping is disabled. The legacy update block is
-        // retained below but is unreachable.
+        // Individual names are harvested separately from Registry preview pages.
         if (false) {
 
             // Prepare the insert query
