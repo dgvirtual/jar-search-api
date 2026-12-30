@@ -108,9 +108,10 @@ if (
         $title = str_replace('"', '', $_GET['title']); // Remove double quotes
         $words = explode(' ', $title);
         foreach ($words as $word) {
-            $normalizedWord = mb_strtolower($word);
-            $conditions[] = "LOWER(persons.ja_pavadinimas) LIKE ?";
-            $params[] = '%' . SQLite3::escapeString($normalizedWord) . '%';
+            // ja_pavadinimas_lc is ja_pavadinimas folded once at import time; a
+            // PHP LOWER() callback per row used to dominate the query time.
+            $conditions[] = "persons.ja_pavadinimas_lc LIKE ?";
+            $params[] = '%' . search_fold($word) . '%';
         }
     }
 
@@ -139,11 +140,14 @@ if (
         // }
 
         preg_match_all('/"([^"]+)"|(\S+)/', $_GET['addr'], $matches);
-        $tokens = array_map('mb_strtolower', array_filter(array_merge($matches[1], $matches[2])));
+        $tokens = array_filter(array_map('search_normalize', array_merge($matches[1], $matches[2])));
 
         foreach ($tokens as $index => $token) {
-            $conditions[] = "LOWER(adresas) REGEXP ?";
-            $params[] = $token;
+            // Whole-word match on the normalized address column (stored padded
+            // with spaces); this replaces the old LOWER(adresas) REGEXP pattern
+            // that ran preg_match() on every row of the table.
+            $conditions[] = "persons.adresas_norm LIKE ?";
+            $params[] = '% ' . $token . ' %';
         }
     }
 
@@ -175,7 +179,12 @@ if (
         $offsetClause = ' OFFSET ' . $offsetValue;
     }
 
-    $sql = "SELECT persons.*, forms.form_pavadinimas, forms.form_pav_ilgas, forms.tipas, statuses.stat_pavadinimas";
+    // Only the columns that are part of the API response; the folded search
+    // columns stay internal.
+    $sql = "SELECT persons.ja_kodas, persons.ja_pavadinimas, persons.adresas, persons.ja_reg_data,"
+        . " persons.form_kodas, persons.stat_kodas, persons.stat_data_nuo, persons.isreg_data,"
+        . " persons.formavimo_data,"
+        . " forms.form_pavadinimas, forms.form_pav_ilgas, forms.tipas, statuses.stat_pavadinimas";
     if ($db->tableExists('individual')) {
         $sql .= ", individual.tikr_data";
     } else {
@@ -227,8 +236,9 @@ if (
         }
     }
 
-    // count all records matching query:
-
+    // count all records matching query. This scans persons only (no joins);
+    // with the folded columns it costs about as much as the page query above
+    // and does not make broad matches join every matching row.
     $countQuery = "SELECT COUNT(*) as count FROM persons";
     if (!empty($conditions)) {
         $countQuery .= " WHERE " . implode(' AND ', $conditions);

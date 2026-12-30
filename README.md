@@ -188,14 +188,44 @@ log "Executed script $i times, done"
 ```
 
 ## Speeding up search
-Enabling SQLite3 ICU extension will halve the speed of most time-consuming searches. 
+### How search is executed
+
+Searches do not run a PHP `LOWER()`/`REGEXP` callback per row any more. The
+`persons` table keeps two derived columns, filled at import time by
+`search_fold()` / `search_normalize()` from `common/functions.php`:
+
+- `ja_pavadinimas_lc` — the name, lower-cased, matched with `LIKE '%word%'`;
+- `adresas_norm` — the address, lower-cased with punctuation turned into
+  spaces and padded with spaces, so each search token is matched as a whole
+  word with `LIKE '% token %'` (searching `g` does not match `Gedimino`).
+
+This is several times faster than the old per-row callbacks and folds
+Lithuanian letters (Ą/Č/Ę/Ė/Į/Š/Ų/Ū/Ž) correctly, so `UKMERGĖ` now finds
+`Ukmergės` where it previously found nothing.
+
+A database created before this change must be migrated once; the script is
+idempotent and also adds the indexes used by the status/form/date filters:
+
+```bash
+php data/backfill-search-columns.php
+```
+
+Databases rebuilt by `data/importnew.php` get the columns automatically.
+
+### SQLite extensions
+
+The SQLite3 ICU extension is still used for the `utf8_lithuanian_ci` collation
+(ordering), but it is no longer needed for search speed. It will halve the
+speed of some queries if it cannot be loaded, because a PHP `strcoll()`
+collation takes over.
 See tutorial [Enhancing SQlite3 with ICU extension](https://dg.lapas.info/irasas/enhancing-sqlite3-with-icu-extension/) 
 on how to do that on Ubuntu. If you are running this app on Linux, you can try using one of the two binaries distributed 
 with this app (files libSqliteIcu_*.so, with sqlite version and Ubuntu version specified in the file name).
 
 The ICU extension name should be put into the constant `SQLITE_ICU_EXT` in `.env` file.
 
-Enabling the SQLite3 PCRE extension allows the use of advanced regular expression features in SQLite queries. This can significantly enhance the speed of searches.
+Enabling the SQLite3 PCRE extension is optional and no longer required by the
+built-in search; it only matters for custom `REGEXP` queries.
 
 To enable this feature, follow these steps for a Unix system (Ubuntu example):
 
