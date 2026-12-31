@@ -184,6 +184,11 @@ $content = getPageContent($url);
 
 $genericNames = array_filter([$newEntry['form_pav_ilgas']]);
 $result = retrieveInfo($content, $newEntry['ja_kodas'], $genericNames);
+echo sprintf(
+    "Scrape result for %s: %s.\n",
+    $newEntry['ja_kodas'],
+    $result['status']
+);
 
 if (isset($_GET['debug']) || isset($argv[1]) && in_array('debug', $argv)) {
     var_dump(['result: ', $result]);

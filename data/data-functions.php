@@ -52,33 +52,35 @@ function getPageContent($url)
 {
 
     if (function_exists('curl_init')) {
-        $ch = curl_init();
-        curl_setopt($ch, CURLOPT_URL, $url);
-        curl_setopt(
-            $ch,
-            CURLOPT_RETURNTRANSFER,
-            true
-        );
-        curl_setopt(
-            $ch,
-            CURLOPT_HEADER,
-            false
-        );
-        curl_setopt(
-            $ch,
-            CURLOPT_SSL_VERIFYHOST,
-            0
-        );
-        curl_setopt(
-            $ch,
-            CURLOPT_SSL_VERIFYPEER,
-            0
-        );
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HEADER => false,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT => 30,
+            CURLOPT_SSL_VERIFYHOST => 0,
+            CURLOPT_SSL_VERIFYPEER => 0,
+        ]);
         $response = curl_exec($ch);
+        if ($response === false) {
+            $error = curl_error($ch);
+            curl_close($ch);
+            throw new RuntimeException("Unable to fetch scraper response: {$error}");
+        }
+        $statusCode = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         curl_close($ch);
+        if ($statusCode < 200 || $statusCode >= 400) {
+            throw new RuntimeException("Scraper request returned HTTP {$statusCode}.");
+        }
     } else {
-        echo $url;
-        $response = file_get_contents($url);
+        $response = @file_get_contents($url, false, stream_context_create([
+            'http' => ['timeout' => 30],
+        ]));
+        if ($response === false) {
+            $error = error_get_last();
+            throw new RuntimeException('Unable to fetch scraper response: ' . ($error['message'] ?? 'unknown error'));
+        }
     }
     return $response;
 }

@@ -132,60 +132,52 @@ Unsent notifications and the core registry tables (`persons`, `forms`, and
 equal to the database size.
 
 ## Keeping data up to date
-To update the data in the app cron functionality can be used. 
 
-Here is a sample cron script: 
+Configure `SCRAP_PROXIES` in `.env` before the database is initialized. The
+proxy endpoint must be reachable from the server and return the Registrų centras
+page; the supplied `proxy_here` entry uses this app's `data/getfile.php`.
 
-```bash
-## ensure no output is sent by cron itself
-MAILTO=''
-## run scrapping script continuously at the end of the day
-18 22 * * * /var/www/projectdir/run_scrapping_script.sh
-## report the results of scrapping (email is sent by php script itself)
-59 23 * * * /usr/bin/php /var/www/projectdir/public/jar/data/scrapit.php report
-## check and import new data from RC: each individual csv file at the beginning of the month
-30 0 1-5 * * /usr/bin/php /var/www/projectdir/public/jar/data/importnew.php checkifnew persons
-31 0 1-5 * * /usr/bin/php /var/www/projectdir/public/jar/data/importnew.php checkifnew persons unreg
-32 0 1-5 * * /usr/bin/php /var/www/projectdir/public/jar/data/importnew.php checkifnew forms
-34 0 1-5 * * /usr/bin/php /var/www/projectdir/public/jar/data/importnew.php checkifnew statuses
-## run big update of individual enterprises names at the start of the month
-50 0 1-5 * * /usr/bin/php /var/www/projectdir/public/jar/data/scrapit.php update ifnewmonth
-## run daily update of individual enterprises names
-55 0 * * * /usr/bin/php /var/www/projectdir/public/jar/data/scrapit.php update
-## daily export of individual enterprises names to a new file (for others to import)
-56 0 * * * /usr/bin/php /var/www/projectdir/public/jar/data/scrapit.php export_individual
-## the RC journal is published at about 9:30 AM Vilnius time
-35 9 * * * /usr/bin/php /var/www/projektai/public/jar/data/scrapjournal.php report sendemail
-```
-
-And here is the bash script to run the scrapping script example (`run_scrapping_script.sh`):
+Create the log directory and install the jobs as the Unix user that can write
+to the configured database and `writable/` directory:
 
 ```bash
-#!/bin/bash
-
-# Check for verbose flag
-verbose=false
-if [ "$1" == "-v" ]; then
-    verbose=true
-fi
-
-# Function to print messages if verbose is enabled
-log() {
-    if [ "$verbose" == true ]; then
-        echo "$1"
-    fi
-}
-
-# Loop to run the script every 3 seconds 1000 times (about 1 hour, good for 5 proxies)
-for ((i=0; i<1000; i++)); do
-    log "Executing PHP script at $(date), count: $i"
-    /usr/bin/php /var/www/YOUR_PROJECTDIR/public/jar/data/scrapit.php
-    log "Sleeping for 3 seconds"
-    sleep 3
-done
-
-log "Executed script $i times, done"
+cd /var/www/jar
+mkdir -p writable/logs
+crontab -e
 ```
+
+Add these lines, replacing `/var/www/jar` with the absolute project directory.
+The schedule uses Vilnius local time. The 22:00 batch harvests unresolved
+individual-enterprise names; at 23:30 the hourly dispatcher applies harvested
+names to the main `persons` table and sends its daily report. The batch makes
+one request every three seconds, for at most 200 times the configured proxy
+count total, and stops sooner when no unresolved names or unstopped proxies
+remain. Failed requests time out and are reported in the batch log rather than
+hanging indefinitely.
+
+```cron
+CRON_TZ=Europe/Vilnius
+MAILTO=""
+30 * * * * /usr/bin/nice -n 19 /usr/bin/ionice -c3 /usr/bin/php /var/www/jar/data/cron.php >> /var/www/jar/writable/logs/dispatcher.log 2>&1
+0 22 * * * /usr/bin/nice -n 19 /usr/bin/ionice -c3 /usr/bin/php /var/www/jar/data/scrapit-batch.php >> /var/www/jar/writable/logs/individual-scraper.log 2>&1
+*/5 * * * * /usr/bin/php /var/www/jar/data/sendEmails.php run >> /var/www/jar/writable/logs/email-sender.log 2>&1
+```
+
+Before relying on cron, run one scrape attempt from the project directory as
+that same Unix user, then check the report:
+
+```bash
+cd /var/www/jar
+/usr/bin/php data/scrapit.php
+/usr/bin/php data/scrapit.php report
+```
+
+The first command should print `Scrape result for <code>: Success.` for a
+successfully extracted name; the report shows the daily and total harvest
+counts. Other statuses (for example `Limit exceeded` or `Repeat`) point to a
+proxy/upstream response that needs attention. Do not add a separate frequent
+`scrapit.php` cron job; the batch runner handles the requests and the hourly
+dispatcher performs the daily main-table update.
 
 ## Speeding up search
 ### How search is executed
