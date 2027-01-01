@@ -68,8 +68,8 @@ $initialState = [
 ];
 ?>
 <script type="application/json" id="jar-bootstrap"><?= json_encode([
-    'apiUrl'       => $relativeUrl('api.php'),
-    'subscribeUrl' => $relativeUrl('subscribe.php'),
+    'apiUrl'       => $relativeUrl('api'),
+    'subscribeUrl' => $relativeUrl('subscribe'),
     'baseUrl'      => base_url('/'),
     'forms'        => $forms,
     'statuses'     => $statuses,

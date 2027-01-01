@@ -78,12 +78,12 @@ class Manage extends BaseController
 
         $limit = (int) config('Jar')->subscriptionLimit;
         if (! $unlimited && count($keepIds) > $limit) {
-            return redirect()->to(site_url('manage.php') . '?toast=limit_exceeded');
+            return redirect()->to(site_url('manage') . '?toast=limit_exceeded');
         }
 
         (new SubscriptionModel())->replaceForEmail($email, $keepIds);
 
-        return redirect()->to(site_url('manage.php') . '?toast=success');
+        return redirect()->to(site_url('manage') . '?toast=success');
     }
 
     /**

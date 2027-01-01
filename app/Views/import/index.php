@@ -54,7 +54,7 @@
                     this.currentJob = '';
 
                     // Start the import process
-                    await fetch('<?= site_url('import-api.php') ?>?action=start');
+                    await fetch('<?= site_url('import-api') ?>?action=start');
 
                     // Start polling for progress
                     this.pollProgress();
@@ -62,7 +62,7 @@
 
                 async pollProgress() {
                     try {
-                        const response = await fetch('<?= site_url('import-api.php') ?>?action=progress');
+                        const response = await fetch('<?= site_url('import-api') ?>?action=progress');
                         const data = await response.json();
 
                         if (data.progress === this.lastProgress) {

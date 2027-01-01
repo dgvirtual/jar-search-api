@@ -25,24 +25,19 @@ $routes->match($apiMethods, 'api.php', 'Api::index');
 // -------------------------------------------------------------------------
 // Subscriptions
 // -------------------------------------------------------------------------
-// subscribe.php also serves the confirmation links that were already mailed
-// out, so the legacy file name is a real route, not only an alias.
+// The confirmation links mailed to subscribers point at /subscribe, so the
+// clean path is the only one that needs to exist.
 $routes->match(['GET', 'POST'], 'subscribe', 'Subscribe::index');
-$routes->match(['GET', 'POST'], 'subscribe.php', 'Subscribe::index');
 $routes->match(['GET', 'POST'], 'manage', 'Manage::index');
-$routes->match(['GET', 'POST'], 'manage.php', 'Manage::index');
 
 // -------------------------------------------------------------------------
 // Database initialisation, data download and the scraping proxy
 // -------------------------------------------------------------------------
 $routes->get('import', 'Import::index');
-$routes->get('import.php', 'Import::index');
 $routes->get('import-api', 'Import::api');
-$routes->get('import-api.php', 'Import::api');
-
 $routes->get('download-individual', 'Download::individual');
-$routes->get('download-individual.php', 'Download::individual');
 
-// The scraper proxies of other hosts call getfile.php with the proxy key.
+// The scraper proxies of the other hosts are configured with the historical
+// getfile.php URL, so that name stays as a real route next to the clean one.
 $routes->match(['GET', 'OPTIONS'], 'getfile', 'Proxy::index');
 $routes->match(['GET', 'OPTIONS'], 'getfile.php', 'Proxy::index');

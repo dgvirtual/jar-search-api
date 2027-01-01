@@ -175,21 +175,24 @@ The pages are:
 | Path | Content |
 | ------ | --------- |
 | `/` | Search page |
-| `/api.php`, `/api` | Public API |
-| `/subscribe.php` | Subscription requests (JSON) and confirmation links |
-| `/manage.php` | Subscription management |
-| `/import.php` | First-run database import |
-| `/download-individual.php` | CSV of the harvested individual enterprise names |
-| `/getfile.php` | Scraping proxy of the registry pages |
+| `/api`, `/api.php` | Public API |
+| `/subscribe` | Subscription requests (JSON) and confirmation links |
+| `/manage` | Subscription management |
+| `/import` | First-run database import |
+| `/import-api` | Progress endpoints used by the import page |
+| `/download-individual` | CSV of the harvested individual enterprise names |
+| `/getfile`, `/getfile.php` | Scraping proxy of the registry pages |
 
-The historical `*.php` paths stay the canonical ones, so bookmarks, mailed
-confirmation links and third-party API clients keep working; the clean aliases
-(`/api`, `/subscribe`, `/manage`, ...) answer the same controllers.
+Only two historical names are kept as real routes: `/api.php`, because the API
+has been published under that path for years and third-party clients use it,
+and `/getfile.php`, because the scraper proxies of the other hosts are
+configured with that URL. Everything else uses the clean path.
 
 ## The API
 
-The public API answers on `/api` (the historical path) and on `/api`. Both
-serve the same controller, so existing clients do not have to change anything:
+The public API answers on `/api` and, for backwards compatibility, on the
+historical `/api.php` path. Both serve the same controller, so existing clients
+do not have to change anything:
 
 ```bash
 curl 'https://example.com/api.php?title=uab&addr=vilnius&reg_from=2021-01-21'

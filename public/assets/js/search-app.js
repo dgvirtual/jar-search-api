@@ -13,7 +13,7 @@ const jarConfig = (() => {
     const source = document.getElementById('jar-bootstrap');
 
     if (!source) {
-        return { apiUrl: 'api.php', subscribeUrl: 'subscribe.php', baseUrl: '/', forms: [], statuses: [], state: {} };
+        return { apiUrl: 'api', subscribeUrl: 'subscribe', baseUrl: '/', forms: [], statuses: [], state: {} };
     }
 
     return JSON.parse(source.textContent);

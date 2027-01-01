@@ -24,7 +24,7 @@ class Import extends BaseController
     }
 
     /**
-     * JSON endpoints used by the import page (`import-api.php`).
+     * JSON endpoints used by the import page (`/import-api`).
      */
     public function api(): ResponseInterface
     {

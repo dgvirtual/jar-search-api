@@ -46,7 +46,7 @@
                     <img src="<?= base_url('favicon.png') ?>" alt="Logo" width="32" height="32" style="margin-top:-6px"> Juridinių asmenų paieška
                 </a>
                 <?php if (session()->get('subscription_management_email') !== null): ?>
-                    <a class="btn btn-outline-primary btn-sm" href="<?= site_url('manage.php') ?>">Tvarkyti prenumeratas</a>
+                    <a class="btn btn-outline-primary btn-sm" href="<?= site_url('manage') ?>">Tvarkyti prenumeratas</a>
                 <?php endif; ?>
             </div>
         </nav>

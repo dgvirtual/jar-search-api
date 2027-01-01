@@ -24,7 +24,7 @@ $apiUrl = site_url('api');
 
                         <p class="fw-bold">API taškas</p>
                         <p><strong>GET</strong>
-                            <?= esc(parse_url(base_url('/'), PHP_URL_PATH) . 'api.php') ?>
+                            <?= esc(parse_url(base_url('/'), PHP_URL_PATH) . 'api') ?>
                         </p>
 
                         <p class="fw-bold my-3">Užklausos parametrai</p>

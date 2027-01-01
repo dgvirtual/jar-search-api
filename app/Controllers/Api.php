@@ -36,7 +36,7 @@ class Api extends BaseController
         if (! $this->databaseExists()) {
             // No database yet: send the client to the import page, like the
             // legacy endpoint did.
-            return redirect()->to(site_url('import.php'));
+            return redirect()->to(site_url('import'));
         }
 
         if ($this->request->getMethod() === 'OPTIONS') {

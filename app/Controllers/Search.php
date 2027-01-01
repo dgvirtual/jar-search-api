@@ -18,7 +18,7 @@ class Search extends BaseController
     public function index(): string|RedirectResponse
     {
         if (! $this->databaseExists()) {
-            return redirect()->to(site_url('import.php'));
+            return redirect()->to(site_url('import'));
         }
 
         return view('search/index', [

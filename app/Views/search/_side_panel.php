@@ -10,7 +10,7 @@
     </div>
     <h2 class="display-6">Norite tvarkyti prenumeratas?</h2>
     <p>Gaukite nuorodą į jų tvarkymo puslapį įvesdami savo el. pašto adresą:</p>
-    <form method="post" action="<?= site_url('manage.php') ?>">
+    <form method="post" action="<?= site_url('manage') ?>">
         <div class="input-group mb-3">
             <input type="email" class="form-control" name="email" placeholder="Įveskite savo el. pašto adresą" required>
             <button class="btn btn-primary" type="submit">Gauti nuorodą</button>

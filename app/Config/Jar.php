@@ -110,7 +110,7 @@ class Jar extends BaseConfig
 
     /**
      * Full URL of the individual-enterprises CSV export. When left empty the
-     * local download-individual.php endpoint of this application is used.
+     * local download-individual endpoint of this application is used.
      */
     public string $openDataIndividualUrl = '';
 
@@ -193,7 +193,7 @@ class Jar extends BaseConfig
             return $this->openDataIndividualUrl;
         }
 
-        return rtrim(config('App')->baseURL, '/') . '/download-individual.php';
+        return rtrim(config('App')->baseURL, '/') . '/download-individual';
     }
 
     /**

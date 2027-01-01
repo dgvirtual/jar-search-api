@@ -9,7 +9,7 @@
         <p>Galite susikurti iki <?= (int) $subscriptionLimit ?> prenumeratų.</p>
     <?php endif; ?>
 
-    <form method="post" action="<?= site_url('manage.php') ?>">
+    <form method="post" action="<?= site_url('manage') ?>">
         <div class="table-responsive">
             <table class="table table-bordered">
                 <thead>

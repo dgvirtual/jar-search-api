@@ -89,6 +89,6 @@ class SubscriptionService
      */
     public function manageUrl(string $email, string $manageKey): string
     {
-        return site_url('manage.php') . '?email=' . urlencode($email) . '&key=' . $manageKey;
+        return site_url('manage') . '?email=' . urlencode($email) . '&key=' . $manageKey;
     }
 }

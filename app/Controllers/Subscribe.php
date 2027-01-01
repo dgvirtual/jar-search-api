@@ -212,7 +212,7 @@ class Subscribe extends BaseController
 
             // The link the recipient has to open to confirm the subscription.
             $target  = $isForm ? 'form=' . $formCode : 'person=' . $personCode;
-            $message = str_replace('{{VERIFY_URL}}', esc(site_url('subscribe.php') . '?' . $target . '&verify=' . $verificationId), $message);
+            $message = str_replace('{{VERIFY_URL}}', esc(site_url('subscribe') . '?' . $target . '&verify=' . $verificationId), $message);
         }
 
         if (! service('jarMailer')->to($email, $subject, $message)) {
