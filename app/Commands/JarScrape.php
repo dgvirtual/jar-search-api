@@ -2,13 +2,13 @@
 
 namespace App\Commands;
 
+use App\Libraries\IndividualNameHarvester;
 use App\Libraries\LegalPersonScraper;
 use App\Libraries\RequestLog;
 use App\Models\IndividualModel;
 use App\Models\SettingModel;
 use CodeIgniter\CLI\BaseCommand;
 use CodeIgniter\CLI\CLI;
-use Throwable;
 
 /**
  * Harvests the real names of individual enterprises.
@@ -133,57 +133,22 @@ class JarScrape extends BaseCommand
 
     /**
      * Fetches the registry preview page of one person and stores the name.
+     *
+     * @see IndividualNameHarvester for the proxy handling
      */
     private function scrapeOne(): int
     {
-        $settings = new SettingModel();
-        $model    = new IndividualModel();
+        $harvester = new IndividualNameHarvester(new SettingModel(), new IndividualModel(), new LegalPersonScraper());
+        $outcome   = $harvester->scrapeOnce();
 
-        // Stopped proxies are re-enabled once a new day has started.
-        $stoppedOn = substr((string) $settings->proxiesStoppedOn(), 0, 10);
-        if ($stoppedOn < date('Y-m-d')) {
-            $settings->updateStopProxySettings(false);
+        foreach ($outcome['messages'] as $message) {
+            CLI::write($message);
         }
 
-        $proxies = $settings->getUnstoppedProxies();
-        $proxy   = $settings->getRandomProxy($proxies);
-
-        if ($proxy === null) {
-            return EXIT_SUCCESS;
+        if ($outcome['error'] !== null) {
+            CLI::error($outcome['error']);
         }
 
-        $target = $model->nextScrapeTarget();
-
-        if ($target === null) {
-            CLI::write('No unresolved individual-enterprise names to scrape.');
-
-            return EXIT_SUCCESS;
-        }
-
-        $url = $proxy['value'] . config('Jar')->registryUrl(config('Jar')->scrapPath) . $target['ja_kodas'];
-
-        try {
-            $content = (new LegalPersonScraper())->fetch($url);
-        } catch (Throwable $exception) {
-            $settings->updateSetting('stop_' . $proxy['name'], true, 'bool');
-            CLI::error("Scrape failed with proxy {$proxy['name']}: " . $exception->getMessage() . ' Proxy disabled for today.');
-
-            return EXIT_SUCCESS;
-        }
-
-        $genericNames = array_filter([$target['form_pav_ilgas'] ?? '']);
-        $result       = (new LegalPersonScraper())->retrieveName($content, (int) $target['ja_kodas'], $genericNames);
-
-        CLI::write(sprintf('Scrape result for %s: %s.', $target['ja_kodas'], $result['status']));
-
-        if (in_array($result['status'], ['Success', 'Not found', 'Generic name'], true)) {
-            $model->saveScrapeResult($result['data'], $target['tikr_data'] === null);
-            $settings->touchSetting($proxy['name']);
-        } elseif (in_array($result['status'], ['Limit exceeded', 'Repeat'], true)) {
-            // This proxy is throttled: do not use it again today.
-            $settings->updateSetting('stop_' . $proxy['name'], true, 'bool');
-        }
-
-        return EXIT_SUCCESS;
+        return $outcome['result'] === 'failed' ? EXIT_ERROR : EXIT_SUCCESS;
     }
 }

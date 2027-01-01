@@ -57,7 +57,7 @@ class Import extends BaseController
         }
 
         $settings = new SettingModel();
-        if (! $settings->db->tableExists('settings')) {
+        if (! $settings->tableExists()) {
             return $unknown;
         }
 

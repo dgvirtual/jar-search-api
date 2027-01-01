@@ -100,6 +100,8 @@ class SettingModel extends Model
 
     /**
      * Date any proxy was stopped, or null when none ever was.
+     *
+     * Kept for diagnostics; the scraper uses resumeProxiesStoppedBeforeToday().
      */
     public function proxiesStoppedOn(): ?string
     {
@@ -109,48 +111,117 @@ class SettingModel extends Model
     }
 
     /**
-     * Picks a proxy that was not used most recently.
+     * All proxy rows with their daily stop flag.
      *
-     * @param list<string> $names
-     *
-     * @return array{name: string, value: string, date: string}|null
+     * @return list<array{name: string, value: string, stopped: bool}>
      */
-    public function getRandomProxy(array $names): ?array
+    public function allProxies(): array
     {
-        if ($names === []) {
-            return null;
-        }
+        $rows = $this->db->query("
+            SELECT p.name, p.value,
+                   COALESCE(
+                       (SELECT s.value FROM settings s WHERE s.name = 'stop_' || p.name),
+                       'false'
+                   ) AS stop_value
+            FROM settings p
+            WHERE p.name GLOB 'proxy_*' AND p.name NOT GLOB 'stop_proxy_*'
+            ORDER BY p.name ASC
+        ")->getResultArray();
 
-        $placeholders = implode(',', array_fill(0, count($names), '?'));
-        $rows         = $this->db->query(
-            "SELECT name, value, date FROM settings WHERE name IN ({$placeholders}) ORDER BY date DESC",
-            $names
-        )->getResultArray();
-
-        // Skip the most recently used proxy so the next request uses another one.
-        if (count($names) > 1) {
-            array_shift($rows);
-        }
-
-        shuffle($rows);
-
-        return $rows[0] ?? null;
+        return array_map(
+            static fn (array $row): array => [
+                'name'    => (string) $row['name'],
+                'value'   => (string) $row['value'],
+                'stopped' => (string) $row['stop_value'] === 'true',
+            ],
+            $rows
+        );
     }
 
     /**
-     * Names of the proxies (without the `stop_` prefix handling) that are
-     * allowed to be used today.
-     *
-     * @return list<string>
+     * Adds a proxy (or updates its URL) together with its stop flag.
      */
-    public function getUnstoppedProxies(): array
+    public function saveProxy(string $name, string $url): void
     {
-        $rows = $this->db->query(
-            "SELECT SUBSTR(name, 6) AS proxy_name FROM settings WHERE name LIKE ? AND value = ?",
-            ['stop_proxy_%', 'false']
-        )->getResultArray();
+        if ($this->getSetting($name) === null) {
+            $this->createSetting($name, $url);
+        } else {
+            $this->updateSetting($name, $url);
+        }
 
-        return array_column($rows, 'proxy_name');
+        if ($this->getSetting('stop_' . $name) === null) {
+            $this->createSetting('stop_' . $name, 'false');
+        }
+    }
+
+    /**
+     * Removes a proxy and its stop flag.
+     */
+    public function deleteProxy(string $name): void
+    {
+        $this->deleteSetting($name);
+        $this->deleteSetting('stop_' . $name);
+    }
+
+    /**
+     * Proxies that may be used today, least recently used first.
+     *
+     * `stop_proxy_<name>` is the per-day flag that disables a proxy; a proxy
+     * without the flag counts as usable.
+     *
+     * @return list<array{name: string, value: string, date: string}>
+     */
+    public function availableProxies(): array
+    {
+        $rows = $this->db->query("
+            SELECT p.name, p.value, p.date
+            FROM settings p
+            WHERE p.name GLOB 'proxy_*'
+              AND p.name NOT GLOB 'stop_proxy_*'
+              AND COALESCE(
+                    (SELECT s.value FROM settings s WHERE s.name = 'stop_' || p.name),
+                    'false'
+                  ) = 'false'
+            ORDER BY p.date ASC, p.name ASC
+        ")->getResultArray();
+
+        return array_map(
+            static fn (array $row): array => [
+                'name'  => (string) $row['name'],
+                'value' => (string) $row['value'],
+                'date'  => (string) $row['date'],
+            ],
+            $rows
+        );
+    }
+
+    /**
+     * Re-enables the proxies that were stopped on an earlier day.
+     *
+     * The registry limit is a daily one, so a stop only lasts until midnight.
+     * The check uses the date of each flag on its own: looking at a single
+     * arbitrary row would re-enable proxies stopped today as soon as one old
+     * row exists.
+     *
+     * @return int number of proxies re-enabled
+     */
+    public function resumeProxiesStoppedBeforeToday(): int
+    {
+        $this->db->query(
+            "UPDATE settings SET value = 'false'
+             WHERE name GLOB 'stop_proxy_*' AND value = 'true' AND date < ?",
+            [date('Y-m-d') . ' 00:00:00']
+        );
+
+        return $this->db->affectedRows();
+    }
+
+    /**
+     * Disables one proxy for the rest of the day.
+     */
+    public function stopProxy(string $name): void
+    {
+        $this->updateSetting('stop_' . $name, true, 'bool');
     }
 
     /**
@@ -185,9 +256,21 @@ class SettingModel extends Model
         return $type === 'bool' ? ($value ? 'true' : 'false') : (string) $value;
     }
 
+    /**
+     * Whether the `settings` table exists (the database may not be initialised yet).
+     *
+     * The uncached lookup is used on purpose: the framework caches the table
+     * list per connection, and a table created later in the same process (the
+     * database import, the tests) has to be seen.
+     */
+    public function tableExists(): bool
+    {
+        return $this->db->tableExists('settings', false);
+    }
+
     private function assertTableExists(): void
     {
-        if (! $this->db->tableExists('settings')) {
+        if (! $this->tableExists()) {
             throw new RuntimeException('The settings table is missing; the database has not been initialised yet.');
         }
     }

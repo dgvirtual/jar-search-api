@@ -216,13 +216,40 @@ All scheduled work is a spark command, so the whole schedule lives in code:
 | `php spark jar:journal` | Parses the newest registry journal and notifies subscribers |
 | `php spark jar:scrape-batch` | Nightly harvest of individual enterprise names |
 | `php spark jar:scrape update` | Copies harvested names into the `persons` table |
+| `php spark jar:proxies` | Lists the scraping proxies stored in the `settings` table |
+| `php spark jar:proxies sync` | Copies the `jar.scrapProxies.*` of `.env` into the `settings` table |
 | `php spark jar:send-emails` | Sends a batch of queued notifications |
 | `php spark jar:prune` | Deletes old journal and notification rows, runs `VACUUM` |
 | `php spark jar:backfill-search-columns` | One-off backfill of the folded search columns |
 
-`.env`-configured proxies are read at initialisation time, so set
-`jar.scrapProxies.*` before running `jar:init` — the proxies are stored in the
-`settings` table together with their "stopped today" flags.
+### Scraping proxies
+
+The individual-enterprise names are read through scraping proxies, because the
+registry allows only 100 requests per IP address per day. The proxy list lives
+in the `settings` table (it holds a per-day "stopped" flag next to every proxy)
+and is filled from the `jar.scrapProxies.*` entries of `.env`:
+
+```bash
+php spark jar:proxies                # what the scraper can use today
+php spark jar:proxies sync           # add/update the proxies from .env
+php spark jar:proxies sync --prune   # ... and drop the ones no longer in .env
+```
+
+A scrape attempt tries every proxy that is usable today, least recently used
+first, until one of them returns a page the registry actually answered with:
+
+- a proxy that fails (broken endpoint, HTTP 500, timeout, empty or non-HTML
+  answer) is logged and skipped, but stays enabled — the harvest continues with
+  the next proxy and never runs out of proxies because of one bad entry;
+- a proxy whose IP address reached the registry's daily limit (the registry
+  says so on the page) is disabled until the next day;
+- an unexpected page (captcha wall, maintenance) is treated like a failed
+  proxy: another proxy is tried, the proxy itself is left enabled.
+
+The nightly batch stops when no person is left, when every proxy is disabled
+for today, or after three attempts in a row in which no proxy returned a page
+(the registry is down or blocking us). `php spark jar:scrape-batch --max 10`
+caps the number of requests for a manual test run.
 
 Install the schedule with `crontab -e`, see
 [crontab.example](./crontab.example):

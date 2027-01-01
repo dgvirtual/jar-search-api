@@ -1,0 +1,313 @@
+<?php
+
+namespace Tests\Unit;
+
+use App\Libraries\IndividualNameHarvester;
+use App\Libraries\LegalPersonScraper;
+use App\Models\IndividualModel;
+use App\Models\SettingModel;
+use CodeIgniter\Test\CIUnitTestCase;
+
+/**
+ * Tests of the proxy handling of the individual-name harvester.
+ *
+ * @internal
+ */
+final class IndividualNameHarvesterTest extends CIUnitTestCase
+{
+    /**
+     * @var \CodeIgniter\Database\BaseConnection
+     */
+    private $connection;
+
+    private SettingModel $settings;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        helper('search');
+
+        $this->connection = db_connect();
+        $this->connection->query('CREATE TABLE settings (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE,
+            value TEXT,
+            type TEXT,
+            date TEXT
+        )');
+        $this->connection->query('CREATE TABLE persons (
+            ja_kodas INTEGER PRIMARY KEY,
+            ja_pavadinimas TEXT,
+            adresas TEXT,
+            ja_reg_data TEXT,
+            form_kodas INTEGER,
+            stat_kodas INTEGER,
+            stat_data_nuo TEXT,
+            isreg_data TEXT,
+            formavimo_data TEXT,
+            ja_pavadinimas_lc TEXT,
+            adresas_norm TEXT
+        )');
+        $this->connection->query('CREATE TABLE forms (
+            form_kodas INTEGER PRIMARY KEY,
+            form_pavadinimas TEXT,
+            form_pav_ilgas TEXT,
+            tipas TEXT
+        )');
+        $this->connection->query('CREATE TABLE individual (
+            ja_kodas INTEGER PRIMARY KEY,
+            ja_pavadinimas TEXT,
+            tikr_statusas TEXT,
+            tikr_data TEXT
+        )');
+
+        $this->connection->query("INSERT INTO forms VALUES (210, 'Individuali įmonė', 'Individuali įmonė', 'Privatus')");
+        $this->connection->query("INSERT INTO persons (ja_kodas, ja_pavadinimas, adresas, ja_reg_data, form_kodas,
+            stat_kodas, ja_pavadinimas_lc, adresas_norm)
+            VALUES (121814754, 'Individuali įmonė', 'Vilnius', '2020-01-01', 210, 0, 'individuali įmonė', ' vilnius ')");
+
+        $this->settings = new SettingModel();
+    }
+
+    protected function tearDown(): void
+    {
+        foreach (['settings', 'persons', 'forms', 'individual'] as $table) {
+            $this->connection->query('DROP TABLE IF EXISTS ' . $table);
+        }
+
+        parent::tearDown();
+    }
+
+    public function testBrokenProxyIsSkippedWithoutDisablingIt(): void
+    {
+        $this->addProxy('proxy_broken', 'https://broken.example/?url=', '2027-01-01 08:00:00');
+        $this->addProxy('proxy_good', 'https://good.example/?url=', '2027-01-01 09:00:00');
+
+        $scraper = $this->fakeScraper([
+            'broken.example' => $this->response(500, ''),
+            'good.example'   => $this->response(200, $this->registryPage('Testinė įmonė')),
+        ]);
+
+        $outcome = $this->harvester($scraper)->scrapeOnce();
+
+        $this->assertSame('stored', $outcome['result']);
+        $this->assertSame('Success', $outcome['status']);
+
+        // The 500 came from the proxy, not from the registry: it stays enabled.
+        $this->assertFalse($this->isStopped('proxy_broken'));
+        // ... and the name was stored.
+        $this->assertSame('Testinė įmonė', $this->storedName(121814754));
+    }
+
+    public function testTransportErrorIsSkippedWithoutDisablingTheProxy(): void
+    {
+        $this->addProxy('proxy_down', 'https://down.example/?url=', '2027-01-01 08:00:00');
+        $this->addProxy('proxy_good', 'https://good.example/?url=', '2027-01-01 09:00:00');
+
+        $scraper = $this->fakeScraper([
+            'down.example' => ['ok' => false, 'status' => 0, 'contentType' => '', 'body' => '', 'error' => 'Connection refused'],
+            'good.example' => $this->response(200, $this->registryPage('Testinė įmonė')),
+        ]);
+
+        $outcome = $this->harvester($scraper)->scrapeOnce();
+
+        $this->assertSame('stored', $outcome['result']);
+        $this->assertFalse($this->isStopped('proxy_down'));
+        $this->assertStringContainsString('Connection refused', implode("\n", $outcome['messages']));
+    }
+
+    public function testRegistryLimitDisablesThatProxy(): void
+    {
+        $this->addProxy('proxy_limited', 'https://limited.example/?url=', '2027-01-01 08:00:00');
+        $this->addProxy('proxy_good', 'https://good.example/?url=', '2027-01-01 09:00:00');
+
+        $scraper = $this->fakeScraper([
+            'limited.example' => $this->response(200, '<html><body>Jūs viršijote leistiną dienos limitą</body></html>'),
+            'good.example'    => $this->response(200, $this->registryPage('Testinė įmonė')),
+        ]);
+
+        $outcome = $this->harvester($scraper)->scrapeOnce();
+
+        $this->assertSame('stored', $outcome['result']);
+        $this->assertTrue($this->isStopped('proxy_limited'));
+        $this->assertFalse($this->isStopped('proxy_good'));
+    }
+
+    public function testUnexpectedPageDoesNotDisableTheProxy(): void
+    {
+        $this->addProxy('proxy_odd', 'https://odd.example/?url=', '2027-01-01 08:00:00');
+        $this->addProxy('proxy_good', 'https://good.example/?url=', '2027-01-01 09:00:00');
+
+        $scraper = $this->fakeScraper([
+            'odd.example'  => $this->response(200, '<html><body>Captcha</body></html>'),
+            'good.example' => $this->response(200, $this->registryPage('Testinė įmonė')),
+        ]);
+
+        $outcome = $this->harvester($scraper)->scrapeOnce();
+
+        $this->assertSame('stored', $outcome['result']);
+        $this->assertFalse($this->isStopped('proxy_odd'));
+        $this->assertStringContainsString('unexpected page', implode("\n", $outcome['messages']));
+    }
+
+    public function testNoUsableProxyFailsWithoutTouchingTheData(): void
+    {
+        $this->addProxy('proxy_a', 'https://a.example/?url=');
+        $this->addProxy('proxy_b', 'https://b.example/?url=');
+
+        $scraper = $this->fakeScraper([
+            'a.example' => $this->response(500, ''),
+            'b.example' => $this->response(502, ''),
+        ]);
+
+        $outcome = $this->harvester($scraper)->scrapeOnce();
+
+        $this->assertSame('failed', $outcome['result']);
+        $this->assertStringContainsString('no proxy returned a usable page', (string) $outcome['error']);
+        $this->assertNull($this->storedName(121814754));
+        $this->assertFalse($this->isStopped('proxy_a'));
+        $this->assertFalse($this->isStopped('proxy_b'));
+    }
+
+    public function testEveryProxyIsStoppedMeansNothingToDo(): void
+    {
+        $this->addProxy('proxy_a', 'https://a.example/?url=');
+        $this->settings->stopProxy('proxy_a');
+
+        $outcome = $this->harvester($this->fakeScraper([]))->scrapeOnce();
+
+        $this->assertSame('no-proxy', $outcome['result']);
+    }
+
+    public function testProxiesStoppedYesterdayAreUsableAgain(): void
+    {
+        $this->addProxy('proxy_old', 'https://old.example/?url=');
+        $this->addProxy('proxy_today', 'https://today.example/?url=');
+
+        $this->settings->stopProxy('proxy_old');
+        $this->settings->stopProxy('proxy_today');
+
+        // Age one of the two flags: only that proxy may come back.
+        $this->connection->query(
+            "UPDATE settings SET date = ? WHERE name = 'stop_proxy_old'",
+            [date('Y-m-d 23:59:59', strtotime('-1 day'))]
+        );
+
+        $this->assertSame(1, $this->settings->resumeProxiesStoppedBeforeToday());
+
+        $names = array_column($this->settings->availableProxies(), 'name');
+        $this->assertSame(['proxy_old'], $names);
+        $this->assertTrue($this->isStopped('proxy_today'));
+    }
+
+    public function testAvailableProxiesPutTheLeastRecentlyUsedFirst(): void
+    {
+        $this->addProxy('proxy_old', 'https://old.example/?url=', '2027-01-01 10:00:00');
+        $this->addProxy('proxy_new', 'https://new.example/?url=', '2027-01-02 10:00:00');
+
+        $this->assertSame(
+            ['proxy_old', 'proxy_new'],
+            array_column($this->settings->availableProxies(), 'name')
+        );
+    }
+
+    public function testProxyUrlIsEncodedAndPointsAtTheRegistryPage(): void
+    {
+        $this->addProxy('proxy_good', 'https://good.example/?url=');
+
+        $scraper = $this->fakeScraper([
+            'good.example' => $this->response(200, $this->registryPage('Testinė įmonė')),
+        ]);
+
+        $this->harvester($scraper)->scrapeOnce();
+
+        $this->assertSame(
+            ['https://good.example/?url=' . rawurlencode('https://www.registrucentras.lt/jar/p/dok.php?kod=121814754')],
+            $scraper->requestedUrls
+        );
+    }
+
+    private function harvester(LegalPersonScraper $scraper): IndividualNameHarvester
+    {
+        return new IndividualNameHarvester($this->settings, new IndividualModel(), $scraper);
+    }
+
+    private function addProxy(string $name, string $url, ?string $date = null): void
+    {
+        $this->settings->saveProxy($name, $url);
+
+        if ($date !== null) {
+            $this->connection->query('UPDATE settings SET date = ? WHERE name = ?', [$date, $name]);
+        }
+    }
+
+    private function isStopped(string $name): bool
+    {
+        $row = $this->connection
+            ->query('SELECT value FROM settings WHERE name = ?', ['stop_' . $name])
+            ->getRowArray();
+
+        return ($row['value'] ?? 'false') === 'true';
+    }
+
+    private function storedName(int $personCode): ?string
+    {
+        $row = $this->connection
+            ->query('SELECT ja_pavadinimas FROM individual WHERE ja_kodas = ?', [$personCode])
+            ->getRowArray();
+
+        return $row['ja_pavadinimas'] ?? null;
+    }
+
+    private function registryPage(string $name): string
+    {
+        return '<table><tr><td>Juridinis asmuo: <b>' . $name . '</b>, kodas <b>121814754</b></td></tr></table>';
+    }
+
+    /**
+     * @return array{ok: bool, status: int, contentType: string, body: string, error: string|null}
+     */
+    private function response(int $status, string $body): array
+    {
+        return [
+            'ok'          => true,
+            'status'      => $status,
+            'contentType' => 'text/html; charset=UTF-8',
+            'body'        => $body,
+            'error'       => null,
+        ];
+    }
+
+    /**
+     * Scraper that answers per proxy host and records the URLs it was asked
+     * for. Answering by host keeps the tests independent of the order in
+     * which the proxies are tried.
+     *
+     * @param array<string, array{ok: bool, status: int, contentType: string, body: string, error: string|null}> $responsesByHost
+     */
+    private function fakeScraper(array $responsesByHost): LegalPersonScraper
+    {
+        return new class($responsesByHost) extends LegalPersonScraper {
+            /** @var list<string> */
+            public array $requestedUrls = [];
+
+            /**
+             * @param array<string, array{ok: bool, status: int, contentType: string, body: string, error: string|null}> $responsesByHost
+             */
+            public function __construct(private array $responsesByHost)
+            {
+            }
+
+            public function request(string $url): array
+            {
+                $this->requestedUrls[] = $url;
+
+                $host = (string) parse_url($url, PHP_URL_HOST);
+
+                return $this->responsesByHost[$host]
+                    ?? ['ok' => true, 'status' => 200, 'contentType' => 'text/html', 'body' => '', 'error' => null];
+            }
+        };
+    }
+}

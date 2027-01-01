@@ -2,6 +2,8 @@
 
 namespace App\Commands;
 
+use App\Libraries\IndividualNameHarvester;
+use App\Libraries\LegalPersonScraper;
 use App\Models\IndividualModel;
 use App\Models\SettingModel;
 use CodeIgniter\CLI\BaseCommand;
@@ -19,7 +21,7 @@ class JarScrapeBatch extends BaseCommand
     protected $group       = 'JAR';
     protected $name        = 'jar:scrape-batch';
     protected $description = 'Harvests individual enterprise names until the daily limits are reached.';
-    protected $usage       = 'jar:scrape-batch';
+    protected $usage       = 'jar:scrape-batch [--max N]';
 
     /**
      * Seconds to wait between two scrape requests.
@@ -30,6 +32,11 @@ class JarScrapeBatch extends BaseCommand
      * Requests allowed per configured proxy and night.
      */
     private const REQUESTS_PER_PROXY = 200;
+
+    /**
+     * How many attempts in a row may fail before the batch gives up.
+     */
+    private const MAX_CONSECUTIVE_FAILURES = 3;
 
     public function run(array $params)
     {
@@ -49,7 +56,6 @@ class JarScrapeBatch extends BaseCommand
 
         try {
             $settings = new SettingModel();
-            $model    = new IndividualModel();
             $proxies  = $settings->proxyCount();
 
             if ($proxies === 0) {
@@ -58,8 +64,17 @@ class JarScrapeBatch extends BaseCommand
                 return EXIT_ERROR;
             }
 
+            $harvester   = new IndividualNameHarvester($settings, new IndividualModel(), new LegalPersonScraper());
             $maxRequests = $proxies * self::REQUESTS_PER_PROXY;
             $completed   = 0;
+            $failures    = 0;
+
+            // --max N caps the number of requests, which is handy for a manual
+            // test run without waiting for the whole night.
+            $maxOption = $this->intOption($params, 'max');
+            if ($maxOption !== null) {
+                $maxRequests = min($maxRequests, max(1, $maxOption));
+            }
 
             CLI::write(sprintf(
                 'Starting nightly individual-name harvest: up to %d requests (%d configured proxies).',
@@ -68,22 +83,33 @@ class JarScrapeBatch extends BaseCommand
             ));
 
             while ($completed < $maxRequests) {
-                $stoppedOn = substr((string) $settings->proxiesStoppedOn(), 0, 10);
-                if ($stoppedOn < date('Y-m-d')) {
-                    $settings->updateStopProxySettings(false);
+                $outcome = $harvester->scrapeOnce();
+
+                foreach ($outcome['messages'] as $message) {
+                    CLI::write($message);
                 }
 
-                if ($settings->getUnstoppedProxies() === []) {
-                    CLI::write('All configured proxies have reached their daily limit.');
+                // Nothing to do: no proxy left for today or no person waiting.
+                if (in_array($outcome['result'], ['no-proxy', 'no-target'], true)) {
                     break;
                 }
 
-                if ($model->nextScrapeTarget() === null) {
-                    CLI::write('No unresolved individual-enterprise names remain.');
-                    break;
+                if ($outcome['result'] === 'failed') {
+                    $failures++;
+
+                    // When even the proxies together cannot get a page, the
+                    // registry is down or blocking us: do not hammer it.
+                    if ($failures >= self::MAX_CONSECUTIVE_FAILURES) {
+                        CLI::error(sprintf(
+                            'Stopping the harvest: %d attempts in a row produced no page.',
+                            $failures
+                        ));
+                        break;
+                    }
+                } else {
+                    $failures = 0;
                 }
 
-                command('jar:scrape');
                 $completed++;
                 CLI::write(sprintf('Scrape attempt %d/%d finished.', $completed, $maxRequests));
 
@@ -99,5 +125,27 @@ class JarScrapeBatch extends BaseCommand
         }
 
         return EXIT_SUCCESS;
+    }
+
+    /**
+     * Reads an integer option, given either as `--max 4` (the way the
+     * framework parses options) or as `--max=4` (the way people type it).
+     *
+     * @param array<int|string, string|null> $params
+     */
+    private function intOption(array $params, string $name): ?int
+    {
+        $value = $params[$name] ?? null;
+
+        if ($value === null) {
+            foreach ($params as $key => $candidate) {
+                if (is_string($key) && str_starts_with($key, $name . '=')) {
+                    $value = substr($key, strlen($name) + 1);
+                    break;
+                }
+            }
+        }
+
+        return $value !== null && ctype_digit((string) $value) ? (int) $value : null;
     }
 }

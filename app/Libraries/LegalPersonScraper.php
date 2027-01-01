@@ -129,16 +129,51 @@ class LegalPersonScraper
      */
     public function fetch(string $url): string
     {
+        $response = $this->request($url);
+
+        if ($response['error'] !== null) {
+            throw new RuntimeException('Unable to fetch page: ' . $response['error']);
+        }
+
+        if ($response['status'] < 200 || $response['status'] >= 400) {
+            throw new RuntimeException('Request returned HTTP ' . $response['status'] . '.');
+        }
+
+        return $response['body'];
+    }
+
+    /**
+     * Fetches a page and reports what happened instead of throwing.
+     *
+     * A scraping proxy can fail in many ways (a broken endpoint, a 500, a
+     * captcha wall, a rate limit). Turning all of them into an exception made
+     * the caller disable the proxy for the rest of the day on the first
+     * hiccup, so the caller needs the facts: the HTTP status, the content type
+     * and the transport error, if any.
+     *
+     * `status` is the status of the *final* response (redirects are followed)
+     * and `ok` only says that the request itself went through.
+     *
+     * @return array{ok: bool, status: int, contentType: string, body: string, error: string|null}
+     */
+    public function request(string $url): array
+    {
         if (! function_exists('curl_init')) {
             $response = @file_get_contents($url, false, stream_context_create(['http' => ['timeout' => 30]]));
 
             if ($response === false) {
                 $error = error_get_last();
 
-                throw new RuntimeException('Unable to fetch page: ' . ($error['message'] ?? 'unknown error'));
+                return [
+                    'ok'          => false,
+                    'status'      => 0,
+                    'contentType' => '',
+                    'body'        => '',
+                    'error'       => $error['message'] ?? 'unknown error',
+                ];
             }
 
-            return $response;
+            return ['ok' => true, 'status' => 200, 'contentType' => 'text/html', 'body' => $response, 'error' => null];
         }
 
         $ch = curl_init($url);
@@ -153,20 +188,51 @@ class LegalPersonScraper
             CURLOPT_USERAGENT      => self::USER_AGENT,
         ]);
 
-        $response = curl_exec($ch);
-        $error    = curl_error($ch);
-        $status   = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        $body    = curl_exec($ch);
+        $error   = curl_error($ch);
+        $status  = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        $type    = (string) curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
         curl_close($ch);
 
-        if ($response === false) {
-            throw new RuntimeException('Unable to fetch page: ' . $error);
+        if ($body === false) {
+            return ['ok' => false, 'status' => 0, 'contentType' => '', 'body' => '', 'error' => $error !== '' ? $error : 'request failed'];
         }
 
-        if ($status < 200 || $status >= 400) {
-            throw new RuntimeException('Request returned HTTP ' . $status . '.');
+        return [
+            'ok'          => true,
+            'status'      => $status,
+            'contentType' => $type,
+            'body'        => (string) $body,
+            'error'       => null,
+        ];
+    }
+
+    /**
+     * Explains why a response cannot be used as a registry page.
+     *
+     * Returns null when the response looks like an HTML page we can parse.
+     *
+     * @param array{ok: bool, status: int, contentType: string, body: string, error: string|null} $response
+     */
+    public function unusableReason(array $response): ?string
+    {
+        if (! $response['ok']) {
+            return 'request failed (' . $response['error'] . ')';
         }
 
-        return (string) $response;
+        if ($response['status'] < 200 || $response['status'] >= 400) {
+            return 'HTTP ' . $response['status'];
+        }
+
+        if ($response['body'] === '') {
+            return 'empty response';
+        }
+
+        if ($response['contentType'] !== '' && ! preg_match('/^text\/html\b/i', trim($response['contentType']))) {
+            return 'not HTML (' . $response['contentType'] . ')';
+        }
+
+        return null;
     }
 
     private function registryUrl(string $path): string
