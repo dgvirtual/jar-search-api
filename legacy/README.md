@@ -10,7 +10,7 @@ repository root (`app/`, `public/`, `writable/`).
 ## What is here
 
 | Path | Was |
-|------|-----|
+| ------ | ----- |
 | `config.php` | global settings, constants, session bootstrap |
 | `back/api-functions.php` | API response helper, request validation, scraping helper |
 | `common/classes.php` | `mySQlite3` database wrapper, CSV importer |
