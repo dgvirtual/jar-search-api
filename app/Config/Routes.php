@@ -26,16 +26,22 @@ $routes->match($apiMethods, 'api.php', 'Api::index');
 // Subscriptions
 // -------------------------------------------------------------------------
 // The confirmation links mailed to subscribers point at /subscribe, so the
-// clean path is the only one that needs to exist.
+// clean path is the one the application generates. The .php aliases are kept
+// because mails that were already sent contain the historical /subscribe.php
+// and /manage.php URLs (confirmation and manage links live for years).
 $routes->match(['GET', 'POST'], 'subscribe', 'Subscribe::index');
+$routes->match(['GET', 'POST'], 'subscribe.php', 'Subscribe::index');
 $routes->match(['GET', 'POST'], 'manage', 'Manage::index');
+$routes->match(['GET', 'POST'], 'manage.php', 'Manage::index');
 
 // -------------------------------------------------------------------------
 // Database initialisation, data download and the scraping proxy
 // -------------------------------------------------------------------------
 $routes->get('import', 'Import::index');
 $routes->get('import-api', 'Import::api');
+// download-individual.php was the published open data URL for years.
 $routes->get('download-individual', 'Download::individual');
+$routes->get('download-individual.php', 'Download::individual');
 
 // The scraper proxies of the other hosts are configured with the historical
 // getfile.php URL, so that name stays as a real route next to the clean one.

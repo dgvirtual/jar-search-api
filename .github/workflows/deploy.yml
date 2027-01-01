@@ -1,0 +1,104 @@
+name: Deploy to Production
+
+# Triggered by:
+#   * ./am deploy                -> force-pushes the current branch to 'production'
+#   * a plain `git push origin production`
+#   * the "Run workflow" button in the Actions tab
+on:
+  push:
+    branches: [production]
+  workflow_dispatch:
+
+# Two deploys at once would fight over the same working tree, and cancelling a
+# deploy half-way would leave the checkout in an unknown state.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to jar.lapas.info
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      # A missing secret makes the ssh action die with the unhelpful
+      # "Error: missing server host". Fail early with the exact names instead.
+      # The names match the parking project, so the same secrets can be copied
+      # between the two repositories without renaming.
+      - name: Verify the deployment secrets
+        shell: bash
+        env:
+          HOST: ${{ secrets.HOST }}
+          USERNAME: ${{ secrets.USERNAME }}
+          PORT: ${{ secrets.PORT }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          missing=""
+
+          for name in HOST USERNAME PORT SSH_PRIVATE_KEY; do
+            if [ -z "${!name}" ]; then
+              missing="$missing $name"
+            fi
+          done
+
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secret(s):$missing"
+            echo "Add them in Settings -> Secrets and variables -> Actions -> New repository secret."
+            exit 1
+          fi
+
+          echo "All deployment secrets are present."
+
+      - name: Update the working tree
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.HOST }}
+          username: ${{ secrets.USERNAME }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: ${{ secrets.PORT }}
+          script_stop: true
+          # The remote shell is /bin/sh, so keep the script POSIX.
+          script: |
+            set -eu
+
+            cd /var/www/jar
+            git config --global --add safe.directory /var/www/jar 2>/dev/null || true
+            # The repository is public, so the checkout is fetched over https
+            # and needs no deploy key.
+            git fetch --prune origin production
+            git checkout -f production 2>/dev/null || git checkout -B production --track origin/production
+            git reset --hard origin/production
+            # Only untracked, non-ignored files are removed: .env, vendor/ and
+            # writable/ are ignored by git and survive.
+            git clean -fd
+            git log -1 --pretty='>>> Deploying %h - %s'
+
+      - name: Composer, cache and permissions
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.HOST }}
+          username: ${{ secrets.USERNAME }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: ${{ secrets.PORT }}
+          script_stop: true
+          command_timeout: 25m
+          # The deploy logic lives in the repository so the very same steps can
+          # be run by hand on the server (see README, "Deployment").
+          script: |
+            set -eu
+
+            cd /var/www/jar
+            sh bin/deploy-production.sh --no-git
+
+      - name: Smoke test the public site
+        shell: bash
+        run: |
+          status=$(curl -sS -o /dev/null -w '%{http_code}' --retry 3 --retry-delay 3 https://jar.lapas.info/)
+
+          if [ "$status" != "200" ]; then
+            echo "::error::https://jar.lapas.info/ answered $status"
+            exit 1
+          fi
+
+          echo "https://jar.lapas.info/ answers 200."

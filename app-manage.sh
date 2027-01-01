@@ -62,6 +62,11 @@ Development:
   test                  Run PHPUnit
   doctor                Check requirements, .env, database and ports
 
+Deployment:
+  deploy                Force-push the current branch to 'production' and
+                        trigger the GitHub Actions deploy to
+                        https://jar.lapas.info
+
 URLs:
   app     ${APP_URL}
   mailpit ${MAILPIT_UI_URL}  (SMTP 127.0.0.1:${MAILPIT_SMTP_PORT})
@@ -506,6 +511,72 @@ doctor() {
     fi
 }
 
+# ---------------------------------------------------------------------------
+# Deployment
+# ---------------------------------------------------------------------------
+
+# Production is deployed by GitHub Actions (see .github/workflows/deploy.yml):
+# the workflow watches the 'production' branch, so "deploying" locally means
+# pointing that branch at the current commit and letting the push trigger the
+# run. The same procedure as in the parking project.
+deploy_to_production() {
+    local branch
+    local unpushed
+    local confirm
+
+    branch="$(git rev-parse --abbrev-ref HEAD)"
+
+    if [ "$branch" = "production" ]; then
+        die "'production' is a deploy switch, not a branch to work on. Run the deploy from a real branch."
+    fi
+
+    if ! git diff --quiet || ! git diff --cached --quiet; then
+        echo "Warning: uncommitted changes will NOT be part of the deploy:" >&2
+        git status --short >&2
+
+        if [ ! -t 0 ]; then
+            die "Refusing to continue without confirmation (no terminal attached)."
+        fi
+
+        read -r -p "Continue anyway? [y/N] " confirm
+
+        case "$confirm" in
+            y|Y) ;;
+            *) die "Aborted." ;;
+        esac
+    fi
+
+    git fetch origin
+
+    if git rev-parse --abbrev-ref '@{upstream}' >/dev/null 2>&1; then
+        unpushed="$(git rev-list --count '@{upstream}..HEAD')"
+
+        if [ "$unpushed" -gt 0 ]; then
+            echo "Warning: $unpushed commit(s) on '$branch' are not pushed to origin yet:" >&2
+            git log --oneline '@{upstream}..HEAD' >&2
+
+            if [ ! -t 0 ]; then
+                die "Refusing to continue without confirmation (no terminal attached)."
+            fi
+
+            read -r -p "Deploy them anyway? [y/N] " confirm
+
+            case "$confirm" in
+                y|Y) ;;
+                *) die "Aborted." ;;
+            esac
+        fi
+    fi
+
+    echo "Pointing 'production' at '$branch' ($(git rev-parse --short HEAD)) ..."
+    git branch -f production HEAD
+    git push origin production --force
+
+    echo
+    echo "Pushed to 'production'. GitHub Actions is deploying to https://jar.lapas.info"
+    echo "Progress: $(git remote get-url origin | sed -e 's#^git@github.com:#https://github.com/#; s#^https://github.com/##; s#\.git$##')/actions"
+}
+
 COMMAND="${1:-help}"
 [ "$#" -gt 0 ] && shift || true
 
@@ -594,6 +665,9 @@ case "$COMMAND" in
         ;;
     doctor)
         doctor
+        ;;
+    deploy)
+        deploy_to_production
         ;;
     help|-h|--help)
         usage

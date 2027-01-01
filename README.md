@@ -18,6 +18,7 @@ Bootstrap 5 and Alpine.js.
 - [Installation](#installation)
 - [Configuration](#configuration)
 - [Running](#running)
+- [Deployment](#deployment)
 - [The API](#the-api)
 - [Keeping data up to date](#keeping-data-up-to-date)
 - [Speeding up search](#speeding-up-search)
@@ -176,17 +177,102 @@ The pages are:
 | ------ | --------- |
 | `/` | Search page |
 | `/api`, `/api.php` | Public API |
-| `/subscribe` | Subscription requests (JSON) and confirmation links |
-| `/manage` | Subscription management |
+| `/subscribe`, `/subscribe.php` | Subscription requests (JSON) and confirmation links |
+| `/manage`, `/manage.php` | Subscription management |
 | `/import` | First-run database import |
 | `/import-api` | Progress endpoints used by the import page |
-| `/download-individual` | CSV of the harvested individual enterprise names |
+| `/download-individual`, `/download-individual.php` | CSV of the harvested individual enterprise names |
 | `/getfile`, `/getfile.php` | Scraping proxy of the registry pages |
 
-Only two historical names are kept as real routes: `/api.php`, because the API
-has been published under that path for years and third-party clients use it,
-and `/getfile.php`, because the scraper proxies of the other hosts are
-configured with that URL. Everything else uses the clean path.
+The historical `.php` names are kept as real routes so that published URLs do
+not break: `/api.php` (the API has been published under that path for years and
+third-party clients use it), `/getfile.php` (the scraper proxies of the other
+hosts are configured with that URL), `/subscribe.php` and `/manage.php` (they
+sit inside confirmation and management links of mails that are already in
+subscribers' inboxes) and `/download-individual.php` (the published open data
+URL). Everything else uses the clean path.
+
+## Deployment
+
+Production runs at <https://jar.lapas.info>.
+
+| | |
+| ------ | ------ |
+| Server | `dg@lapas.info` (`saskaitos2.lapas.info`) |
+| Directory | `/var/www/jar`, a git checkout of the `production` branch |
+| Document root | `/var/www/jar/public` |
+| PHP-FPM | pool `jar-lapas-info`, runs as `www-data` |
+| Database | `writable/persons.db`, ignored by git and kept across deploys |
+| Deploy trigger | push to `production`, or `./am deploy` |
+| Deploy log | GitHub → Actions → “Deploy to Production” |
+
+`production` is a **deploy switch**, not a branch to work on: `./am deploy`
+force-pushes the branch that is checked out locally onto it, and GitHub Actions
+(`.github/workflows/deploy.yml`) runs on every push to it and nothing else. A
+plain `git push origin production` or the “Run workflow” button does the same.
+
+### What a deploy does
+
+1. GitHub Actions connects over SSH and updates the working tree:
+   `git fetch` / `checkout -f production` / `reset --hard origin/production` /
+   `git clean -fd`. Ignored files (`.env`, `vendor/`, `writable/`) survive.
+2. It then runs `sh bin/deploy-production.sh --no-git`, which
+   - installs the runtime dependencies — `composer install --no-dev
+     --optimize-autoloader`,
+   - runs `php spark jar:proxies` (read-only: proves the new code can read
+     `.env` and the database),
+   - clears the application cache and makes `writable/` group-writable for
+     PHP-FPM.
+3. Finally it requests <https://jar.lapas.info/> and fails the run unless the
+   answer is `200`.
+
+### Repository secrets
+
+The workflow reads four secrets (Settings → Secrets and variables → Actions).
+The names match the parking project, so the values can be copied between the
+two repositories:
+
+| Secret | Value |
+| ------ | ------ |
+| `HOST` | `lapas.info` |
+| `USERNAME` | `dg` |
+| `PORT` | `22` |
+| `SSH_PRIVATE_KEY` | private half of the `~dg/.ssh/jar_deploy_ed25519` key on the server |
+
+After `gh auth login`, `./bin/set-github-secrets.sh` writes all four of them
+from the command line (it reads the key over ssh).
+
+The repository is public, so the checkout on the server is fetched over https
+and needs no deploy key.
+
+### Deploying by hand
+
+```bash
+./am deploy                          # locally: push and watch Actions
+```
+
+On the server the very same steps run without GitHub Actions:
+
+```bash
+ssh dg@lapas.info
+cd /var/www/jar
+sh bin/deploy-production.sh          # git update first, then install
+sh bin/deploy-production.sh --no-git # install the current working tree only
+```
+
+### First installation on a new host
+
+```bash
+git clone -b production https://github.com/dgvirtual/jar-search-api.git /var/www/jar
+cd /var/www/jar
+cp env .env                          # then fill in the values
+composer install --no-dev --optimize-autoloader
+php spark jar:init                   # only when writable/persons.db does not exist yet
+sh bin/deploy-production.sh
+```
+
+The web server must point at `public/` and the PHP-FPM pool has to be able to
+write to `writable/` (see “Step 3” and “Step 4” above).
 
 ## The API
 
