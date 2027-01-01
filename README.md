@@ -135,7 +135,9 @@ equal to the database size.
 
 Configure `SCRAP_PROXIES` in `.env` before the database is initialized. The
 proxy endpoint must be reachable from the server and return the Registrų centras
-page; the supplied `proxy_here` entry uses this app's `data/getfile.php`.
+page; the supplied `proxy_here` entry uses the public `getfile.php` endpoint. The
+endpoint reads `PROXY_API_KEY` from the process environment or the project `.env`
+file and does not load `config.php`.
 
 Create the log directory and install the jobs as the Unix user that can write
 to the configured database and `writable/` directory:

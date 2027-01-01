@@ -9,7 +9,13 @@ function retrieveInfo($content, int $ja_kodas, array $genericNames = [])
     // Search for specific strings
     $juridinisAsmuoFound = strpos($content, "Juridinis asmuo:");
     $rezultatuNerastaFound = strpos($content, "Rezultatų nerasta");
+    $irasuNerastaFound = strpos($content, "Įrašų nerasta");
     $limitoVirsytasFound = strpos($content, "Jūs viršijote leistiną dienos limitą");
+    if ($limitoVirsytasFound === false) {
+        $limitoVirsytasFound = strpos($content, "viršijote") !== false
+            ? true
+            : false;
+    }
 
     $person = [
         'ja_kodas' => $ja_kodas,
@@ -33,7 +39,7 @@ function retrieveInfo($content, int $ja_kodas, array $genericNames = [])
         } else {
             $person['tikr_statusas'] = 'Extraction error';
         }
-    } elseif ($rezultatuNerastaFound !== false) {
+    } elseif ($rezultatuNerastaFound !== false || $irasuNerastaFound !== false) {
         $person['tikr_statusas'] = 'Not found';
     } elseif ($limitoVirsytasFound !== false) {
         $person['tikr_statusas'] = 'Limit exceeded';

@@ -32,7 +32,7 @@ PROXY_API_KEY='SomeVerySecretKEy'
 
 # each subkey HAS to start with 'proxy_' (like the line below)
 
-SCRAP_PROXIES.proxy_here='BASE_URLdata/getfile.php?apikey=PROXY_API_KEY&url='
+SCRAP_PROXIES.proxy_here='BASE_URLgetfile.php?apikey=PROXY_API_KEY&url='
 # SCRAP_PROXIES.proxy_on_my_domain='<https://example.com/getfile.php?apikey=PROXY_API_KEY&url=>'
 
 ## Points to download script on my demo app; can change to yours

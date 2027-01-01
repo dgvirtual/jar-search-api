@@ -69,7 +69,7 @@ try {
         echo sprintf("Scrape attempt %d/%d finished.\n", $completed, $maxRequests);
 
         if ($exitCode !== 0) {
-            throw new RuntimeException("scrapit.php exited with status {$exitCode}; stopping the batch.");
+            fwrite(STDERR, "scrapit.php exited with status {$exitCode}; continuing with the remaining proxies.\n");
         }
 
         if ($completed < $maxRequests) {

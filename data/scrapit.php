@@ -180,7 +180,14 @@ if (isset($_GET['debug']) || isset($argv[1]) && in_array('debug', $argv)) {
     var_dump('url: ' . $url);
 }
 
-$content = getPageContent($url);
+try {
+    $content = getPageContent($url);
+} catch (RuntimeException $e) {
+    $db->updateSetting('stop_' . $proxy['name'], true, 'bool');
+    $db->close();
+    fwrite(STDERR, "Scrape failed with proxy {$proxy['name']}: {$e->getMessage()} Proxy disabled for today." . PHP_EOL);
+    exit(0);
+}
 
 $genericNames = array_filter([$newEntry['form_pav_ilgas']]);
 $result = retrieveInfo($content, $newEntry['ja_kodas'], $genericNames);
