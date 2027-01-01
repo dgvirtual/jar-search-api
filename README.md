@@ -225,9 +225,15 @@ All scheduled work is a spark command, so the whole schedule lives in code:
 ### Scraping proxies
 
 The individual-enterprise names are read through scraping proxies, because the
-registry allows only 100 requests per IP address per day. The proxy list lives
-in the `settings` table (it holds a per-day "stopped" flag next to every proxy)
-and is filled from the `jar.scrapProxies.*` entries of `.env`:
+registry allows only 100 requests per IP address per day. One of them is this
+application itself (`/getfile.php`); the others are copies of the standalone
+script [`deploy/getfile.php`](./deploy/getfile.php), which is deployed to the
+other hosts by copying the single file (see
+[deploy/README.md](./deploy/README.md)).
+
+The proxy list lives in the `settings` table (it holds a per-day "stopped" flag
+next to every proxy) and is filled from the `jar.scrapProxies.*` entries of
+`.env`:
 
 ```bash
 php spark jar:proxies                # what the scraper can use today
@@ -360,6 +366,7 @@ public/                document root: index.php, favicon, assets/
 tests/                 phpunit unit and feature tests
 writable/              SQLite database, logs, cache, downloaded open data
 legacy/                frozen plain-PHP implementation, kept for reference
+deploy/                files copied to other hosts (the getfile.php proxy script)
 app-manage.sh, am      development launcher (app + Mailpit + notification sender)
 docker-compose.yml     Mailpit development service
 bin/dev-scheduler.sh   runs the cron line in development

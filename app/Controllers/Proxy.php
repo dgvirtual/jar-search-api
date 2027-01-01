@@ -11,6 +11,11 @@ use CodeIgniter\HTTP\ResponseInterface;
  * Registers page on their behalf, so that a single server has to be reachable.
  * Only registry URLs are fetched, which keeps the endpoint from being turned
  * into an open proxy.
+ *
+ * The other hosts do not run this application: they serve a standalone copy of
+ * the same endpoint, [`deploy/getfile.php`](../../deploy/getfile.php), which is
+ * deployed by copying the file. The rules of the two implementations have to
+ * match — allowed URLs, no redirects, HTML answers only, same error messages.
  */
 class Proxy extends BaseController
 {
