@@ -134,12 +134,19 @@ class JarScrape extends BaseCommand
     /**
      * Fetches the registry preview page of one person and stores the name.
      *
+     * Every launch rebuilds the proxy list from `jar.scrapProxies.*` and starts
+     * with all proxies enabled.
+     *
      * @see IndividualNameHarvester for the proxy handling
      */
     private function scrapeOne(): int
     {
         $harvester = new IndividualNameHarvester(new SettingModel(), new IndividualModel(), new LegalPersonScraper());
-        $outcome   = $harvester->scrapeOnce();
+        $prepared  = $harvester->startRun();
+
+        CLI::write(sprintf('Proxies: %d from .env, all enabled%s.', $prepared['synced'], $prepared['removed'] > 0 ? ', ' . $prepared['removed'] . ' removed' : ''));
+
+        $outcome = $harvester->scrapeOnce();
 
         foreach ($outcome['messages'] as $message) {
             CLI::write($message);

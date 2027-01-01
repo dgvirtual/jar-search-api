@@ -99,19 +99,7 @@ class SettingModel extends Model
     }
 
     /**
-     * Date any proxy was stopped, or null when none ever was.
-     *
-     * Kept for diagnostics; the scraper uses resumeProxiesStoppedBeforeToday().
-     */
-    public function proxiesStoppedOn(): ?string
-    {
-        $row = $this->db->query("SELECT date FROM settings WHERE name LIKE 'stop_proxy_%' LIMIT 1")->getRowArray();
-
-        return $row['date'] ?? null;
-    }
-
-    /**
-     * All proxy rows with their daily stop flag.
+     * All proxy rows with their stop flag.
      *
      * @return list<array{name: string, value: string, stopped: bool}>
      */
@@ -164,10 +152,55 @@ class SettingModel extends Model
     }
 
     /**
-     * Proxies that may be used today, least recently used first.
+     * Rebuilds the proxy list from the configuration and enables all of them.
      *
-     * `stop_proxy_<name>` is the per-day flag that disables a proxy; a proxy
-     * without the flag counts as usable.
+     * The scraper runs this when a scrape run starts: the list is what
+     * `jar.scrapProxies.*` says at that moment, and every proxy starts enabled,
+     * because a proxy that answered "daily limit" in an earlier run may be a
+     * different day (or a different limit) by now. A proxy is disabled again
+     * only when the registry says so during this run.
+     *
+     * The date of a proxy that did not change is left alone: it is what makes
+     * the least-recently-used rotation pick another proxy next time.
+     *
+     * @param array<string, string> $configured name => proxy URL
+     *
+     * @return array{synced: int, removed: int}
+     */
+    public function resetProxiesTo(array $configured): array
+    {
+        $existing = array_column($this->allProxies(), 'value', 'name');
+
+        foreach ($configured as $name => $url) {
+            if (! isset($existing[$name])) {
+                $this->createSetting($name, $url);
+            } elseif ($existing[$name] !== $url) {
+                $this->updateSetting($name, $url);
+            }
+
+            if ($this->getSetting('stop_' . $name) === null) {
+                $this->createSetting('stop_' . $name, 'false');
+            } else {
+                $this->updateSetting('stop_' . $name, false, 'bool');
+            }
+        }
+
+        $removed = 0;
+        foreach (array_keys($existing) as $name) {
+            if (! isset($configured[$name])) {
+                $this->deleteProxy($name);
+                $removed++;
+            }
+        }
+
+        return ['synced' => count($configured), 'removed' => $removed];
+    }
+
+    /**
+     * Proxies that may be used right now, least recently used first.
+     *
+     * `stop_proxy_<name>` is the flag that disables a proxy until the next
+     * scrape run; a proxy without the flag counts as usable.
      *
      * @return list<array{name: string, value: string, date: string}>
      */
@@ -196,28 +229,7 @@ class SettingModel extends Model
     }
 
     /**
-     * Re-enables the proxies that were stopped on an earlier day.
-     *
-     * The registry limit is a daily one, so a stop only lasts until midnight.
-     * The check uses the date of each flag on its own: looking at a single
-     * arbitrary row would re-enable proxies stopped today as soon as one old
-     * row exists.
-     *
-     * @return int number of proxies re-enabled
-     */
-    public function resumeProxiesStoppedBeforeToday(): int
-    {
-        $this->db->query(
-            "UPDATE settings SET value = 'false'
-             WHERE name GLOB 'stop_proxy_*' AND value = 'true' AND date < ?",
-            [date('Y-m-d') . ' 00:00:00']
-        );
-
-        return $this->db->affectedRows();
-    }
-
-    /**
-     * Disables one proxy for the rest of the day.
+     * Disables one proxy for the rest of the scrape run.
      */
     public function stopProxy(string $name): void
     {
@@ -225,7 +237,7 @@ class SettingModel extends Model
     }
 
     /**
-     * Enables or disables every proxy for today.
+     * Enables or disables every proxy at once.
      */
     public function updateStopProxySettings(bool $stopped = false): bool
     {

@@ -170,7 +170,7 @@ final class IndividualNameHarvesterTest extends CIUnitTestCase
         $this->assertFalse($this->isStopped('proxy_b'));
     }
 
-    public function testEveryProxyIsStoppedMeansNothingToDo(): void
+    public function testEveryProxyIsDisabledMeansNothingToDo(): void
     {
         $this->addProxy('proxy_a', 'https://a.example/?url=');
         $this->settings->stopProxy('proxy_a');
@@ -180,25 +180,79 @@ final class IndividualNameHarvesterTest extends CIUnitTestCase
         $this->assertSame('no-proxy', $outcome['result']);
     }
 
-    public function testProxiesStoppedYesterdayAreUsableAgain(): void
+    public function testStartRunRebuildsTheProxyListFromTheConfiguration(): void
     {
-        $this->addProxy('proxy_old', 'https://old.example/?url=');
-        $this->addProxy('proxy_today', 'https://today.example/?url=');
+        // Leftovers of an older configuration: one disabled proxy that is still
+        // configured, one proxy that is gone, and one whose URL changed.
+        $this->addProxy('proxy_kept', 'https://kept.example/?url=');
+        $this->addProxy('proxy_gone', 'https://gone.example/?url=');
+        $this->addProxy('proxy_moved', 'https://old-host.example/?url=');
+        $this->settings->stopProxy('proxy_kept');
+        $this->settings->stopProxy('proxy_moved');
 
-        $this->settings->stopProxy('proxy_old');
-        $this->settings->stopProxy('proxy_today');
+        $prepared = $this->harvester($this->fakeScraper([]))->startRun([
+            'proxy_kept'  => 'https://kept.example/?url=',
+            'proxy_moved' => 'https://new-host.example/?url=',
+            'proxy_new'   => 'https://new.example/?url=',
+        ]);
 
-        // Age one of the two flags: only that proxy may come back.
-        $this->connection->query(
-            "UPDATE settings SET date = ? WHERE name = 'stop_proxy_old'",
-            [date('Y-m-d 23:59:59', strtotime('-1 day'))]
+        $this->assertSame(['synced' => 3, 'removed' => 1], $prepared);
+
+        $proxies = $this->settings->allProxies();
+        $this->assertSame(['proxy_kept', 'proxy_moved', 'proxy_new'], array_column($proxies, 'name'));
+        $this->assertSame(
+            ['proxy_kept' => 'https://kept.example/?url=', 'proxy_moved' => 'https://new-host.example/?url=', 'proxy_new' => 'https://new.example/?url='],
+            array_column($proxies, 'value', 'name')
         );
 
-        $this->assertSame(1, $this->settings->resumeProxiesStoppedBeforeToday());
+        // Every proxy of the run starts enabled.
+        foreach ($proxies as $proxy) {
+            $this->assertFalse($proxy['stopped'], $proxy['name'] . ' should be enabled');
+        }
+    }
 
-        $names = array_column($this->settings->availableProxies(), 'name');
-        $this->assertSame(['proxy_old'], $names);
-        $this->assertTrue($this->isStopped('proxy_today'));
+    public function testStartRunKeepsTheLeastRecentlyUsedOrderOfUnchangedProxies(): void
+    {
+        $this->addProxy('proxy_used', 'https://used.example/?url=', '2027-01-02 10:00:00');
+        $this->addProxy('proxy_idle', 'https://idle.example/?url=', '2027-01-01 10:00:00');
+
+        $this->harvester($this->fakeScraper([]))->startRun([
+            'proxy_used' => 'https://used.example/?url=',
+            'proxy_idle' => 'https://idle.example/?url=',
+        ]);
+
+        $this->assertSame(
+            ['proxy_idle', 'proxy_used'],
+            array_column($this->settings->availableProxies(), 'name')
+        );
+    }
+
+    public function testAProxyDisabledDuringTheRunStaysDisabledUntilTheNextRun(): void
+    {
+        $this->addProxy('proxy_limited', 'https://limited.example/?url=', '2027-01-01 08:00:00');
+        $this->addProxy('proxy_good', 'https://good.example/?url=', '2027-01-01 09:00:00');
+
+        $harvester = $this->harvester($this->fakeScraper([
+            'limited.example' => $this->response(200, '<html><body>Jūs viršijote leistiną dienos limitą</body></html>'),
+            'good.example'    => $this->response(200, $this->registryPage('Testinė įmonė')),
+        ]));
+
+        $harvester->startRun([
+            'proxy_limited' => 'https://limited.example/?url=',
+            'proxy_good'    => 'https://good.example/?url=',
+        ]);
+
+        $harvester->scrapeOnce();
+        $this->assertTrue($this->isStopped('proxy_limited'));
+
+        // The next run re-enables it, so a proxy that was limited yesterday (or
+        // in a previous run) is tried again.
+        $harvester->startRun([
+            'proxy_limited' => 'https://limited.example/?url=',
+            'proxy_good'    => 'https://good.example/?url=',
+        ]);
+
+        $this->assertFalse($this->isStopped('proxy_limited'));
     }
 
     public function testAvailableProxiesPutTheLeastRecentlyUsedFirst(): void

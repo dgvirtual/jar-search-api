@@ -216,8 +216,8 @@ All scheduled work is a spark command, so the whole schedule lives in code:
 | `php spark jar:journal` | Parses the newest registry journal and notifies subscribers |
 | `php spark jar:scrape-batch` | Nightly harvest of individual enterprise names |
 | `php spark jar:scrape update` | Copies harvested names into the `persons` table |
-| `php spark jar:proxies` | Lists the scraping proxies stored in the `settings` table |
-| `php spark jar:proxies sync` | Copies the `jar.scrapProxies.*` of `.env` into the `settings` table |
+| `php spark jar:proxies` | Lists the scraping proxies, their state and how they differ from `.env` |
+| `php spark jar:proxies sync` | Copies the `jar.scrapProxies.*` of `.env` into the `settings` table (a scrape run does this by itself) |
 | `php spark jar:send-emails` | Sends a batch of queued notifications |
 | `php spark jar:prune` | Deletes old journal and notification rows, runs `VACUUM` |
 | `php spark jar:backfill-search-columns` | One-off backfill of the folded search columns |
@@ -231,31 +231,42 @@ script [`deploy/getfile.php`](./deploy/getfile.php), which is deployed to the
 other hosts by copying the single file (see
 [deploy/README.md](./deploy/README.md)).
 
-The proxy list lives in the `settings` table (it holds a per-day "stopped" flag
-next to every proxy) and is filled from the `jar.scrapProxies.*` entries of
-`.env`:
+The proxy list is rebuilt from the `jar.scrapProxies.*` entries of `.env` on
+**every** launch of the scraper, so `.env` is the only place where proxies are
+declared. On start the scraper fills the `settings` table from that list —
+adding new proxies, updating the URLs of the changed ones, dropping the ones
+that are no longer configured — and re-enables every proxy. Proxies stay in
+that table only to carry the "stopped" flag and the "last used" timestamp
+between runs.
 
-```bash
-php spark jar:proxies                # what the scraper can use today
-php spark jar:proxies sync           # add/update the proxies from .env
-php spark jar:proxies sync --prune   # ... and drop the ones no longer in .env
-```
-
-A scrape attempt tries every proxy that is usable today, least recently used
-first, until one of them returns a page the registry actually answered with:
+A scrape attempt then tries the proxies, least recently used first, until one
+of them returns a page the registry actually answered with:
 
 - a proxy that fails (broken endpoint, HTTP 500, timeout, empty or non-HTML
   answer) is logged and skipped, but stays enabled — the harvest continues with
   the next proxy and never runs out of proxies because of one bad entry;
 - a proxy whose IP address reached the registry's daily limit (the registry
-  says so on the page) is disabled until the next day;
+  says so on the page) is disabled for the rest of this run and the harvest
+  moves on to the next one;
 - an unexpected page (captcha wall, maintenance) is treated like a failed
   proxy: another proxy is tried, the proxy itself is left enabled.
 
-The nightly batch stops when no person is left, when every proxy is disabled
-for today, or after three attempts in a row in which no proxy returned a page
-(the registry is down or blocking us). `php spark jar:scrape-batch --max 10`
-caps the number of requests for a manual test run.
+The next launch enables every proxy again, so a proxy that hit the daily limit
+in one run (or yesterday) is tried again in the next one.
+
+`php spark jar:proxies` shows the current list, its state and whether an entry
+still matches `.env` (`php spark jar:proxies sync [--prune]` is available for
+inspecting or fixing the table by hand, but a scrape run rebuilds it anyway):
+
+```bash
+php spark jar:proxies                # what the scraper sees, with flags
+```
+
+The nightly batch stops when no person is left, when every proxy hit the daily
+limit during the run, or after three attempts in a row in which no proxy
+returned a page (the registry is down or blocking us).
+`php spark jar:scrape-batch --max 10` caps the number of requests for a manual
+test run.
 
 Install the schedule with `crontab -e`, see
 [crontab.example](./crontab.example):

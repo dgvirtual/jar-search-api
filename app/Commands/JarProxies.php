@@ -9,10 +9,10 @@ use CodeIgniter\CLI\CLI;
 /**
  * Lists and maintains the scraping proxies stored in the settings table.
  *
- * The proxies the scraper uses live in the `settings` table (it needs the
- * per-day "stopped" flag next to every proxy), while their URLs are configured
- * in `.env` as `jar.scrapProxies.proxy_<name>`. This command shows both and
- * copies the configured list into the database:
+ * The scraper does not need this command: every scrape run rebuilds the proxy
+ * list from the `jar.scrapProxies.*` entries of `.env` and enables all of them.
+ * This command is for looking at that list and for syncing it by hand (for
+ * example to see it before the first run):
  *
  *     php spark jar:proxies                list the proxies in the database
  *     php spark jar:proxies sync           add/update the proxies from .env
@@ -49,13 +49,13 @@ class JarProxies extends BaseCommand
         $proxies = $settings->allProxies();
 
         if ($proxies === []) {
-            CLI::write('No proxies are configured in the settings table. Run: php spark jar:proxies sync');
+            CLI::write('No proxies are in the settings table yet. The next scrape run fills it from .env.');
 
             return;
         }
 
         foreach ($proxies as $proxy) {
-            $state = $proxy['stopped'] ? 'stopped today' : 'usable';
+            $state = $proxy['stopped'] ? 'disabled' : 'enabled';
             $note  = '';
 
             if (! isset($configured[$proxy['name']])) {
@@ -104,5 +104,6 @@ class JarProxies extends BaseCommand
         }
 
         CLI::write('The stop flags of the existing proxies were left untouched.');
+        CLI::write('NOTE: a scrape run rebuilds this list from .env and re-enables every proxy anyway.');
     }
 }

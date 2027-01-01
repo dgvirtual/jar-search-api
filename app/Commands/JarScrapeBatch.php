@@ -55,16 +55,21 @@ class JarScrapeBatch extends BaseCommand
         }
 
         try {
-            $settings = new SettingModel();
-            $proxies  = $settings->proxyCount();
+            $settings  = new SettingModel();
+            $harvester = new IndividualNameHarvester($settings, new IndividualModel(), new LegalPersonScraper());
+
+            // The list is what `jar.scrapProxies.*` says right now, and every
+            // proxy starts enabled; the run disables a proxy only when the
+            // registry answers that its daily limit is reached.
+            $prepared = $harvester->startRun();
+            $proxies  = $prepared['synced'];
 
             if ($proxies === 0) {
-                CLI::error('No individual scraper proxies are configured in the database.');
+                CLI::error('No scraping proxies are configured (jar.scrapProxies.* in .env).');
 
                 return EXIT_ERROR;
             }
 
-            $harvester   = new IndividualNameHarvester($settings, new IndividualModel(), new LegalPersonScraper());
             $maxRequests = $proxies * self::REQUESTS_PER_PROXY;
             $completed   = 0;
             $failures    = 0;
@@ -77,7 +82,7 @@ class JarScrapeBatch extends BaseCommand
             }
 
             CLI::write(sprintf(
-                'Starting nightly individual-name harvest: up to %d requests (%d configured proxies).',
+                'Starting nightly individual-name harvest: up to %d requests (%d configured proxies, all enabled).',
                 $maxRequests,
                 $proxies
             ));

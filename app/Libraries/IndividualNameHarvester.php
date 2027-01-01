@@ -28,11 +28,29 @@ class IndividualNameHarvester
     }
 
     /**
+     * Prepares the proxies for a scrape run.
+     *
+     * The proxy list is rebuilt from the `jar.scrapProxies.*` entries of `.env`
+     * every time a scrape run starts, and every proxy starts enabled: a proxy
+     * that answered "daily limit" in an earlier run has to be tried again,
+     * because the registry limit is per day and the run may well be tomorrow.
+     * During the run a proxy is disabled only when the registry says so.
+     *
+     * @param array<string, string>|null $configured name => proxy URL, defaults to the configuration
+     *
+     * @return array{synced: int, removed: int}
+     */
+    public function startRun(?array $configured = null): array
+    {
+        return $this->settings->resetProxiesTo($configured ?? config('Jar')->scrapProxies);
+    }
+
+    /**
      * Tries to harvest the name of the next unresolved person.
      *
      * `result` is one of:
      *  - `stored`    a name (or a "not found" answer) was written to the database
-     *  - `no-proxy`  every proxy is disabled for today, nothing was tried
+     *  - `no-proxy`  every proxy was disabled during this run, nothing was tried
      *  - `no-target` no person is waiting for a name
      *  - `failed`    a target was picked but no proxy returned a usable page
      *
@@ -46,14 +64,10 @@ class IndividualNameHarvester
      */
     public function scrapeOnce(): array
     {
-        // A proxy stopped on an earlier day is usable again: the registry
-        // limit is a daily one.
-        $this->settings->resumeProxiesStoppedBeforeToday();
-
         $proxies = $this->settings->availableProxies();
 
         if ($proxies === []) {
-            return $this->outcome('no-proxy', null, null, ['No proxy is available today; every configured proxy is stopped.']);
+            return $this->outcome('no-proxy', null, null, ['Every configured proxy has reached the registry daily limit; nothing can be scraped until the next run.']);
         }
 
         $target = $this->individuals->nextScrapeTarget();
@@ -93,10 +107,10 @@ class IndividualNameHarvester
 
             if ($result['status'] === 'Limit exceeded') {
                 // Here the registry itself says the daily limit of the proxy's
-                // IP address is used up, so that proxy rests until tomorrow.
+                // IP address is used up, so that proxy is out of this run.
                 $this->settings->stopProxy($proxy['name']);
                 $failures[] = $proxy['name'] . ': registry daily limit reached';
-                $messages[] = 'Proxy ' . $proxy['name'] . ' reached the registry daily limit; disabled for today.';
+                $messages[] = 'Proxy ' . $proxy['name'] . ' reached the registry daily limit; disabled for the rest of this run.';
 
                 continue;
             }

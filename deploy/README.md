@@ -46,10 +46,11 @@ Add the URL of the deployed copy to the proxies of this application:
 jar.scrapProxies.proxy_religija = 'https://religija.lt/getfile.php?apikey=PROXY_API_KEY&url='
 ```
 
-and copy the list into the `settings` table, which is what the harvester reads:
+and that is all: the harvester rebuilds its proxy list from `.env` on every
+run, so the new proxy is used by the next `php spark jar:scrape`. To check what
+the scraper sees:
 
 ```bash
-php spark jar:proxies sync
 php spark jar:proxies                 # show the state of every proxy
 ```
 

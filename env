@@ -73,9 +73,9 @@ jar.proxyApiKey = 'SomeVerySecretKEy'
 
 # Every key has to be prefixed with `jar.scrapProxies.proxy_`
 
-# The scraper reads the list from the `settings` table, so after changing
+# The scraper rebuilds its proxy list from these entries on every run, so a
 
-# the entries here run:  php spark jar:proxies sync
+# change here takes effect on the next `php spark jar:scrape`
 
 jar.scrapProxies.proxy_here = 'BASE_URLgetfile.php?apikey=PROXY_API_KEY&url='
 
