@@ -43,8 +43,12 @@ class Api extends BaseController
             return $responder->preflight();
         }
 
-        if ($this->request->getMethod() !== 'GET') {
-            $this->response->setHeader('Allow', 'GET, OPTIONS');
+        // HEAD is answered like GET: a client may read the ETag of a cached
+        // answer without downloading the body (Apache drops the body itself).
+        $method = $this->request->getMethod();
+
+        if ($method !== 'GET' && $method !== 'HEAD') {
+            $this->response->setHeader('Allow', 'GET, HEAD, OPTIONS');
 
             return $responder->respond(405, 'Tokio metodo nėra');
         }

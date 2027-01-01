@@ -24,15 +24,17 @@ class Proxy extends BaseController
     public function index(): ResponseInterface
     {
         $this->response->setHeader('Access-Control-Allow-Origin', '*');
-        $this->response->setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+        $this->response->setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
         $this->response->setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
-        if ($this->request->getMethod() === 'OPTIONS') {
+        $method = $this->request->getMethod();
+
+        if ($method === 'OPTIONS') {
             return $this->response->setStatusCode(ResponseInterface::HTTP_NO_CONTENT)->setBody('');
         }
 
-        if ($this->request->getMethod() !== 'GET') {
-            return $this->error(405, 'Error: only GET requests are supported', ['Allow' => 'GET, OPTIONS']);
+        if ($method !== 'GET' && $method !== 'HEAD') {
+            return $this->error(405, 'Error: only GET requests are supported', ['Allow' => 'GET, HEAD, OPTIONS']);
         }
 
         $apiKey = config('Jar')->proxyApiKey;

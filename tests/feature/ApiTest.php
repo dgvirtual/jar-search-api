@@ -119,6 +119,14 @@ final class ApiTest extends CIUnitTestCase
         $this->assertSame(405, json_decode($result->getJSON(), true)['status_code']);
     }
 
+    public function testHeadIsAnsweredLikeGet(): void
+    {
+        $result = $this->call('HEAD', 'api.php?title=uab');
+
+        $result->assertStatus(200);
+        $this->assertNotEmpty($result->response()->getHeaderLine('ETag'));
+    }
+
     public function testCacheableResponsesSendAnEtag(): void
     {
         $response = $this->get('api.php?extra=statuses')->response();
