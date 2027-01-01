@@ -1,0 +1,23 @@
+# Crontab for the Lithuanian legal persons search application (CodeIgniter 4).
+#
+# Replace /var/www/jar with the absolute project directory and run crontab -e
+# as the user that can write to writable/ and the SQLite database.
+#
+# The schedule uses Vilnius local time.
+
+CRON_TZ=Europe/Vilnius
+MAILTO=""
+
+# Hourly dispatcher. It decides which jobs are due: the daily open data
+# imports on workdays at 00:00, the registry journal during the working day,
+# the individual-name update in the evening and the monthly prune.
+30 * * * * /usr/bin/nice -n 19 /usr/bin/ionice -c3 /usr/bin/php /var/www/jar/spark jar:cron >> /var/www/jar/writable/logs/dispatcher.log 2>&1
+
+# Nightly harvest of individual enterprise names. One request every three
+# seconds, at most 200 requests per configured proxy, stopping early when no
+# unresolved names or no unstopped proxies are left.
+0 22 * * * /usr/bin/nice -n 19 /usr/bin/ionice -c3 /usr/bin/php /var/www/jar/spark jar:scrape-batch >> /var/www/jar/writable/logs/individual-scraper.log 2>&1
+
+# Notification sender: works through the queue in batches of
+# EMAIL_SEND_BATCH_LIMIT messages so nothing is left behind.
+*/5 * * * * /usr/bin/php /var/www/jar/spark jar:send-emails >> /var/www/jar/writable/logs/email-sender.log 2>&1

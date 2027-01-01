@@ -1,8 +1,15 @@
 # Lithuanian Legal Persons Search tool and API
 
-This project allows to do a convenient search of Lithuanian company and other legal persons data, also providing an API for that purpose. 
+This project allows to do a convenient search of Lithuanian company and other
+legal persons data, also providing an API for that purpose.
 
-On the development side, the idea was to build an app backend using only the libraries available within PHP itself (so, no composer, no frameworks, no external database server), and simple UI libraries on the frontend (Bootstrap 5 and Alpine.js 3).
+The application is built with [CodeIgniter 4](https://codeigniter.com) (PHP 8.2+,
+Composer), stores everything in a single SQLite file and renders its pages with
+Bootstrap 5 and Alpine.js.
+
+> The previous plain-PHP implementation is kept, frozen, in
+> [`legacy/`](./legacy/README.md) for reference. It is scheduled to be deleted
+> and tagged `plain-php`.
 
 ## Table of Contents
 
@@ -10,98 +17,245 @@ On the development side, the idea was to build an app backend using only the lib
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [Configuration](#configuration)
-- [Usage](#usage)
-- [Keeping data up-to-date](#keeping-data-up-to-date)
+- [Running](#running)
+- [The API](#the-api)
+- [Keeping data up to date](#keeping-data-up-to-date)
 - [Speeding up search](#speeding-up-search)
+- [Database health and retention](#database-health-and-retention)
+- [Tests](#tests)
+- [Project layout](#project-layout)
 - [License](#license)
 
 ## Features
 
-- Automatically imports legal persons data from VĮ Registrų centras (initially and, if configured via cron - regularly, so the data is only up to 1 day old)
-- Offers convenient search by legal person code, name, address, legal form, legal status, registration date, etc.
-- Offers free API to use outside of this tool's scope 
+- Imports legal persons data from VĮ Registrų centras (initially and, via cron,
+  daily, so the data is at most one day old)
+- Search by legal person code, name, address, legal form, legal status,
+  registration date, etc.
+- Free public API (same paths and response format as before the rewrite)
+- E-mail subscriptions to the registry journal entries of a person or of a
+  whole legal form
 
 ## Requirements
 
-- PHP 7.4 or higher, with:
-- SQLite3, mbstring, curl PHP modules
-- exec() and shell_exec() commands not disabled (they are on some shared hosting systems)
-- Linux `pdftohtml` tool (available on Linux for install) for data scrapping from the official journal; not necessary for regular operation
-- Web server (Apache or PHP's native development server; easy to adapt to other servers supporting PHP)
+- PHP 8.2 or higher, with `sqlite3`, `mbstring`, `curl` and `intl` extensions
+- Composer
+- `exec()` and `shell_exec()` not disabled
+- Linux `pdftohtml` (poppler-utils) for the registry journal, not needed for
+  regular operation
+- A web server whose document root is `public/` (Apache, nginx, or PHP's own
+  development server)
 
-No Composer; no external PHP libraries; no external DB (runs on SQlite3)
-
-Tested mostly on Linux, should work on Windows with php as well
+No external database server is needed: the application uses one SQLite file.
 
 ## Installation
 
-### Step 1: Clone the repository
+### Step 1. Clone the repository and install the dependencies
 
 ```bash
 git clone https://github.com/dgvirtual/jar-search-api.git
+cd jar-search-api
+composer install
 ```
 
-### Step 2: Set up site config variables
+### Step 2. Create the environment file
 
 ```bash
-cd jar-search-api
 cp env .env
 ```
 
-### Step 3: Review the settings in config.php, adjust to your environment
+Then edit `.env` (see [Configuration](#configuration)). The settings that have
+to be reviewed are `app.baseURL`, `jar.adminEmail` and `jar.fromEmail`.
 
-Review and change constants (only the first two are absolutely necessary):
-  * `BASE_URL` (full url of the website, like `https://example.com/jar`)
-  * `SUBDIR` (leave empty if the site will run at root and not in subfolder, otherwise - value is subfolder name, like `jar`)
-  * `ADMIN_EMAIL`
-  * `FROM_EMAIL`
+### Step 3. Point the web server at `public/`
 
-### Step 4: Upload the files to the web server
+Only the `public/` directory should be publicly accessible; the application
+code, the `.env` file and `writable/` (including the database) stay outside it.
 
-Configure the web server document root as the project's `public/` directory.
-Only that directory should be publicly accessible; configuration, database data,
-and internal PHP scripts remain outside it.
-
-Alternatively, launch the local PHP development server from the project root:
-
-```bash 
-php -S localhost:5000 -t public
+```apache
+DocumentRoot /var/www/jar/public
 ```
 
-### Step 5: Open the `BASE_URL` address with your web browser
+Or start the development server from the project root:
 
-And push the start button. 
+```bash
+php spark serve            # http://localhost:8080
+php spark serve --port 5000
+```
 
-The app will download the necessary data and set up it's database. 
+### Step 4. Initialise the database
 
-## Usage
+Open the site in a browser: a database does not exist yet, so the import page
+is shown. Press the button — the page starts
 
-Web app usage is self-explanatory and detailed in the app itself. The web app also contains documentation for the usage of the API.
+```bash
+php spark jar:init
+```
 
-To update the app regularly with the newest data some cronjobs need to be added to crontab. 
+and polls its progress. The command creates the `settings` table, downloads the
+open data of the registry and fills `persons`, `forms`, `statuses` and
+`individual`.
 
-TODO: info to be added.
+An existing database of the plain-PHP version can be reused as is: put the file
+at `writable/persons.db` (the default of `database.default.database`) and the
+import page is skipped. To share one database between the old and the new code,
+set `database.default.database` to the file name of the old one.
+
+## Configuration
+
+All settings live in `.env`; the defaults are in `app/Config/Jar.php` and
+`app/Config/Database.php`. A commented template is the [`env`](./env) file.
+
+| Setting | Meaning |
+|---------|---------|
+| `app.baseURL` | Full URL of the site, with a trailing slash |
+| `database.default.database` | SQLite file name (resolved inside `writable/`) or absolute path |
+| `jar.adminEmail` | Receives cron reports and failure notices |
+| `jar.fromEmail` | `From:` address of all outgoing mail |
+| `jar.proxyApiKey` | Shared secret of the `getfile.php` scraping proxy |
+| `jar.scrapProxies.proxy_*` | Proxies used to read the registry pages |
+| `jar.subscriptionsUnlimited` | Comma separated addresses without subscription limits |
+| `jar.subscriptionLimit` | Subscriptions per address |
+| `jar.subscriptionEmailDailyLimit` | Separate person alerts per recipient per day |
+| `jar.emailSendBatchLimit` | Messages per sender run |
+| `jar.sqliteIcuExt`, `jar.sqlitePcreExt` | Optional SQLite extension binaries |
+
+The `BASE_URL` and `PROXY_API_KEY` placeholders in proxy URLs are replaced by
+the configured application URL and proxy key, like they were before.
+
+Outgoing mail is sent through the framework mailer; set `email.*` variables to
+use SMTP instead of the local mail transport.
+
+## Running
+
+```bash
+php spark serve --port 5000   # development server, document root public/
+```
+
+The pages are:
+
+| Path | Content |
+|------|---------|
+| `/` | Search page |
+| `/api.php`, `/api` | Public API |
+| `/subscribe.php` | Subscription requests (JSON) and confirmation links |
+| `/manage.php` | Subscription management |
+| `/import.php` | First-run database import |
+| `/download-individual.php` | CSV of the harvested individual enterprise names |
+| `/getfile.php` | Scraping proxy of the registry pages |
+
+The historical `*.php` paths stay the canonical ones, so bookmarks, mailed
+confirmation links and third-party API clients keep working; the clean aliases
+(`/api`, `/subscribe`, `/manage`, ...) answer the same controllers.
+
+## The API
+
+The public API answers on `/api.php` (the historical path) and on `/api`. Both
+serve the same controller, so existing clients do not have to change anything:
+
+```bash
+curl 'https://example.com/api.php?title=uab&addr=vilnius&reg_from=2021-01-21'
+curl 'https://example.com/api.php?ids=110005648'
+curl 'https://example.com/api.php?extra=forms'
+```
+
+Parameters (`ids`, `title`, `addr`, `form`, `status`, `reg_from`, `reg_to`,
+`show_l`, `unreg_from`, `unreg_to`, `limit`, `page`, `extra`, `single`,
+`debug`) and the JSON envelope are documented in the application itself, in the
+"API dokumentacija" block of the search page.
+
+## Keeping data up to date
+
+All scheduled work is a spark command, so the whole schedule lives in code:
+
+| Command | What it does |
+|---------|--------------|
+| `php spark jar:cron` | Hourly dispatcher: runs the jobs that are due right now |
+| `php spark jar:import persons checkifnew` | Imports the daily open data file of a table |
+| `php spark jar:journal` | Parses the newest registry journal and notifies subscribers |
+| `php spark jar:scrape-batch` | Nightly harvest of individual enterprise names |
+| `php spark jar:scrape update` | Copies harvested names into the `persons` table |
+| `php spark jar:send-emails` | Sends a batch of queued notifications |
+| `php spark jar:prune` | Deletes old journal and notification rows, runs `VACUUM` |
+| `php spark jar:backfill-search-columns` | One-off backfill of the folded search columns |
+
+`.env`-configured proxies are read at initialisation time, so set
+`jar.scrapProxies.*` before running `jar:init` — the proxies are stored in the
+`settings` table together with their "stopped today" flags.
+
+Install the schedule with `crontab -e`, see
+[crontab.example](./crontab.example):
+
+```cron
+30 * * * * php /var/www/jar/spark jar:cron            >> /var/www/jar/writable/logs/dispatcher.log 2>&1
+0 22 * * * php /var/www/jar/spark jar:scrape-batch    >> /var/www/jar/writable/logs/individual-scraper.log 2>&1
+*/5 * * * * php /var/www/jar/spark jar:send-emails    >> /var/www/jar/writable/logs/email-sender.log 2>&1
+```
+
+Before relying on cron, run one attempt by hand as the same Unix user:
+
+```bash
+cd /var/www/jar
+php spark jar:scrape
+php spark jar:scrape report
+```
+
+The first command should print `Scrape result for <code>: Success.` for a
+successfully extracted name.
 
 ### Subscriber notification delivery
 
-Legal-form subscriptions receive one digest per Registrų centras journal rather than
-one email per matching legal person. The subscription form shows the current number
-of active persons in the selected form. Individual-person subscriptions are limited
-to `SUBSCRIPTION_EMAIL_DAILY_LIMIT` separate alerts per recipient per day; further
-alerts are grouped into a digest. `EMAIL_SEND_BATCH_LIMIT` caps messages sent in a
-single sender run.
+Legal-form subscriptions receive one digest per Registrų centras journal rather
+than one e-mail per matching legal person. Individual-person subscriptions are
+limited to `jar.subscriptionEmailDailyLimit` separate alerts per recipient per
+day; further alerts are grouped into a digest. `jar.emailSendBatchLimit` caps
+the messages sent in a single sender run.
 
-Schedule `data/sendEmails.php run` regularly so messages remaining after a batch are
-sent later. For example, the supplied [crontab](./crontab.example) runs it every
-five minutes. Existing pending notifications are retained and grouped when sent.
+## Speeding up search
+
+Searches do not run a PHP `LOWER()`/`REGEXP` callback per row. The `persons`
+table keeps two derived columns, filled at import time by `search_fold()` /
+`search_normalize()` from `app/Helpers/search_helper.php`:
+
+- `ja_pavadinimas_lc` — the name, lower-cased, matched with `LIKE '%word%'`;
+- `adresas_norm` — the address, lower-cased with punctuation turned into
+  spaces and padded with spaces, so each search token is matched as a whole
+  word with `LIKE '% token %'` (searching `g` does not match `Gedimino`).
+
+The folding covers Lithuanian letters (Ą/Č/Ę/Ė/Į/Š/Ų/Ū/Ž), so `UKMERGĖ` finds
+`Ukmergės`. A database created before these columns existed is migrated with:
+
+```bash
+php spark jar:backfill-search-columns
+```
+
+### SQLite extensions
+
+The SQLite3 ICU extension is used for the `utf8_lithuanian_ci` collation
+(ordering). Without it a PHP `strcoll()` collation takes over, which makes some
+queries slower but keeps them correct. The ICU binary can be put next to the
+application (see `libSqliteIcu.so` in the repository) and enabled with
+`jar.sqliteIcuExt`.
+
+Enabling the SQLite3 PCRE extension (`jar.sqlitePcreExt`) is optional and only
+matters for custom `REGEXP` queries.
+
+Both are loaded by `App\Database\JarSqlite3\Connection`, the custom driver of
+the application database, together with the Lithuanian `LOWER()`/`REGEXP()`
+fallbacks and the read-mostly PRAGMA tuning.
 
 ## Database health and retention
 
-Install the `sqlite3` command-line tool to run these read-only checks. Replace the
-database path with the `DBFILE` configured for your installation:
+`jar:prune` keeps the journal for 30 days and sent notifications for one year
+(both configurable in `app/Config/Jar.php`), then runs `VACUUM`. Unsent
+notifications and the core registry tables (`persons`, `forms`, `statuses`) are
+never pruned. `VACUUM` temporarily needs free disk space roughly equal to the
+database size.
+
+Ad-hoc checks with the `sqlite3` command line tool:
 
 ```bash
-sqlite3 -readonly /var/www/jar/writable/jar.db <<'SQL'
+sqlite3 -readonly writable/persons.db <<'SQL'
 PRAGMA quick_check;
 PRAGMA journal_mode;
 PRAGMA page_count;
@@ -110,169 +264,41 @@ PRAGMA freelist_count;
 SELECT name, sql FROM sqlite_master
   WHERE type IN ('table', 'index') AND name NOT LIKE 'sqlite_%'
   ORDER BY type, name;
-SELECT COUNT(*) AS journal_rows, MIN(created_at), MAX(created_at),
-       SUM(length(content)) AS content_bytes
-  FROM journal;
-SELECT COUNT(*) AS notification_rows,
-       SUM(CASE WHEN sent_at IS NULL THEN 1 ELSE 0 END) AS pending_rows,
-       MIN(created_at), MAX(created_at), SUM(length(content)) AS content_bytes
-  FROM notifications;
 SQL
 ```
 
-`page_count * page_size` estimates the database file size; `freelist_count *
-page_size` is space available for reuse after deletes. Use `PRAGMA integrity_check;`
-for a thorough (slower) check. Journal parsing appends each entry to `journal`,
-and sent messages are retained in `notifications`; the hourly dispatcher in
-[`data/cron.php`](./data/cron.php) removes journal rows older than 30 days and
-sent notifications older than one year on the first of each month, then runs
-`VACUUM` to reclaim space.
-Unsent notifications and the core registry tables (`persons`, `forms`, and
-`statuses`) are not pruned. `VACUUM` temporarily needs extra disk space roughly
-equal to the database size.
-
-## Keeping data up to date
-
-Configure `SCRAP_PROXIES` in `.env` before the database is initialized. The
-proxy endpoint must be reachable from the server and return the Registrų centras
-page; the supplied `proxy_here` entry uses the public `getfile.php` endpoint. The
-endpoint reads `PROXY_API_KEY` from the process environment or the project `.env`
-file and does not load `config.php`.
-
-Create the log directory and install the jobs as the Unix user that can write
-to the configured database and `writable/` directory:
+## Tests
 
 ```bash
-cd /var/www/jar
-mkdir -p writable/logs
-crontab -e
+vendor/bin/phpunit
 ```
 
-Add these lines, replacing `/var/www/jar` with the absolute project directory.
-The schedule uses Vilnius local time. The 22:00 batch harvests unresolved
-individual-enterprise names; at 23:30 the hourly dispatcher applies harvested
-names to the main `persons` table and sends its daily report. The batch makes
-one request every three seconds, for at most 200 times the configured proxy
-count total, and stops sooner when no unresolved names or unstopped proxies
-remain. Failed requests time out and are reported in the batch log rather than
-hanging indefinitely.
+The unit tests cover the search helpers and the legal person code validation;
+the feature tests run the API against an in-memory SQLite database that uses
+the application driver, so the Lithuanian collation behaves like in production.
 
-```cron
-CRON_TZ=Europe/Vilnius
-MAILTO=""
-30 * * * * /usr/bin/nice -n 19 /usr/bin/ionice -c3 /usr/bin/php /var/www/jar/data/cron.php >> /var/www/jar/writable/logs/dispatcher.log 2>&1
-0 22 * * * /usr/bin/nice -n 19 /usr/bin/ionice -c3 /usr/bin/php /var/www/jar/data/scrapit-batch.php >> /var/www/jar/writable/logs/individual-scraper.log 2>&1
-*/5 * * * * /usr/bin/php /var/www/jar/data/sendEmails.php run >> /var/www/jar/writable/logs/email-sender.log 2>&1
+## Project layout
+
 ```
-
-Before relying on cron, run one scrape attempt from the project directory as
-that same Unix user, then check the report:
-
-```bash
-cd /var/www/jar
-/usr/bin/php data/scrapit.php
-/usr/bin/php data/scrapit.php report
+app/Config/            framework and application configuration (Jar, Database, Routes)
+app/Controllers/       Search, Api, Subscribe, Manage, Import, Download, Proxy
+app/Database/JarSqlite3/  custom SQLite3 driver (extensions, collation, PRAGMAs)
+app/Helpers/           search_fold() / search_normalize() / search_tokens()
+app/Libraries/         API envelope, subscriptions, notifications, parser, importer, scraper
+app/Models/            persons, forms, statuses, individual, journal, settings, subscriptions
+app/Views/             Bootstrap 5 views (layout, search page, manage, subscribe, import)
+app/Commands/          spark commands (jar:*)
+public/                document root: index.php, favicon, assets/
+tests/                 phpunit unit and feature tests
+writable/              SQLite database, logs, cache, downloaded open data
+legacy/                frozen plain-PHP implementation, kept for reference
 ```
-
-The first command should print `Scrape result for <code>: Success.` for a
-successfully extracted name; the report shows the daily and total harvest
-counts. Other statuses (for example `Limit exceeded` or `Repeat`) point to a
-proxy/upstream response that needs attention. Do not add a separate frequent
-`scrapit.php` cron job; the batch runner handles the requests and the hourly
-dispatcher performs the daily main-table update.
-
-## Speeding up search
-### How search is executed
-
-Searches do not run a PHP `LOWER()`/`REGEXP` callback per row any more. The
-`persons` table keeps two derived columns, filled at import time by
-`search_fold()` / `search_normalize()` from `common/functions.php`:
-
-- `ja_pavadinimas_lc` — the name, lower-cased, matched with `LIKE '%word%'`;
-- `adresas_norm` — the address, lower-cased with punctuation turned into
-  spaces and padded with spaces, so each search token is matched as a whole
-  word with `LIKE '% token %'` (searching `g` does not match `Gedimino`).
-
-This is several times faster than the old per-row callbacks and folds
-Lithuanian letters (Ą/Č/Ę/Ė/Į/Š/Ų/Ū/Ž) correctly, so `UKMERGĖ` now finds
-`Ukmergės` where it previously found nothing.
-
-A database created before this change must be migrated once; the script is
-idempotent and also adds the indexes used by the status/form/date filters:
-
-```bash
-php data/backfill-search-columns.php
-```
-
-Databases rebuilt by `data/importnew.php` get the columns automatically.
-
-### SQLite extensions
-
-The SQLite3 ICU extension is still used for the `utf8_lithuanian_ci` collation
-(ordering), but it is no longer needed for search speed. It will halve the
-speed of some queries if it cannot be loaded, because a PHP `strcoll()`
-collation takes over.
-See tutorial [Enhancing SQlite3 with ICU extension](https://dg.lapas.info/irasas/enhancing-sqlite3-with-icu-extension/) 
-on how to do that on Ubuntu. If you are running this app on Linux, you can try using one of the two binaries distributed 
-with this app (files libSqliteIcu_*.so, with sqlite version and Ubuntu version specified in the file name).
-
-The ICU extension name should be put into the constant `SQLITE_ICU_EXT` in `.env` file.
-
-Enabling the SQLite3 PCRE extension is optional and no longer required by the
-built-in search; it only matters for custom `REGEXP` queries.
-
-To enable this feature, follow these steps for a Unix system (Ubuntu example):
-
-```bash
-# install the package
-sudo apt-get install qlite3-pcre
-# link the plugin to the place where it is accessible to php sqlite plugin
-sudo ln /usr/lib/sqlite3/pcre.so /usr/lib/sqlite3/ext
-# make it readable by the web server
-sudo chmod 755 pcre.so
-```
-
-The PCRE extension name should be put into the constant `SQLITE_PCRE_EXT` in `.env` file.
-
-## Contributing
-
-Contributions are welcome! Fork the project and so some pull requests!
-
-A fork using MySQL would be appreciated, to help compare the performance of the two DB's.
 
 ## Licence
 
-The code is made available under MIT licence. See file [LICENCE.md](LICENCE.md) for details.
+The code is made available under MIT licence. See file [LICENCE.md](LICENCE.md)
+for details.
 
-The open data, which the app imports, is distributed under the [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/deed.lt). More info is available here: https://www.registrucentras.lt/atviri_duomenys/
-
-## Random notes
-
-To fix database if index errors are reported, you can recreate all the indexes this way: 
-
-```sql
-BEGIN TRANSACTION;
-
-DROP INDEX idx_stat_pavadinimas;
-DROP INDEX idx_stat_kodas;
-DROP INDEX idx_ja_pavadinimas;
-DROP INDEX idx_ja_kodas;
-DROP INDEX idx_form_tipas;
-DROP INDEX idx_form_pavadinimas;
-DROP INDEX idx_form_pav_ilgas;
-DROP INDEX idx_form_kodas;
-DROP INDEX idx_adresas;
-
-CREATE INDEX idx_stat_pavadinimas ON statuses(stat_pavadinimas COLLATE utf8_lithuanian_ci);
-CREATE INDEX idx_stat_kodas ON statuses(stat_kodas);
-CREATE INDEX idx_ja_pavadinimas ON persons(ja_pavadinimas COLLATE utf8_lithuanian_ci);
-CREATE INDEX idx_ja_kodas ON persons(ja_kodas);
-CREATE INDEX idx_form_tipas ON forms(tipas);
-CREATE INDEX idx_form_pavadinimas ON forms(form_pavadinimas COLLATE utf8_lithuanian_ci);
-CREATE INDEX idx_form_pav_ilgas ON forms(form_pav_ilgas COLLATE utf8_lithuanian_ci);
-CREATE INDEX idx_form_kodas ON forms(form_kodas);
-CREATE INDEX idx_adresas ON persons(adresas COLLATE utf8_lithuanian_ci);
-
-COMMIT;
-```
-
+The open data, which the app imports, is distributed under the
+[Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/deed.lt)
+licence. More info: <https://www.registrucentras.lt/atviri_duomenys/>
