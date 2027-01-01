@@ -5,6 +5,12 @@ use CodeIgniter\Router\RouteCollection;
 /** @var RouteCollection $routes */
 
 // -------------------------------------------------------------------------
+// Search UI
+// -------------------------------------------------------------------------
+$routes->get('/', 'Search::index');
+$routes->get('search', 'Search::index');
+
+// -------------------------------------------------------------------------
 // Public API
 // -------------------------------------------------------------------------
 // The canonical path is /api, but the endpoint has been published as
