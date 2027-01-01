@@ -12,6 +12,10 @@
 
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons/font/bootstrap-icons.css" rel="stylesheet">
+    <!-- The application script has to run before Alpine starts, because it
+         defines the components Alpine evaluates in the x-data attributes.
+         Deferred scripts execute in document order. -->
+    <script src="<?= base_url('assets/js/search-app.js') ?>" defer></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/alpinejs/3.10.2/cdn.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" defer></script>
 
@@ -33,7 +37,8 @@
 </head>
 
 <body>
-    <div class="container"<?= $this->renderSection('container_attributes') ?>>
+    <?php $containerAttributes = trim($this->renderSection('container_attributes')); ?>
+    <div class="container"<?= $containerAttributes === '' ? '' : ' ' . $containerAttributes ?>>
 
         <nav class="navbar bg-body-tertiary">
             <div class="container">
@@ -72,7 +77,6 @@
         </footer>
     </div>
 
-    <script src="<?= base_url('assets/js/search-app.js') ?>" defer></script>
     <?= $this->renderSection('scripts') ?>
 </body>
 
