@@ -7,6 +7,7 @@ use App\Libraries\NotificationService;
 use App\Libraries\SubscriptionService;
 use App\Models\PersonModel;
 use App\Models\SubscriptionModel;
+use Config\Database;
 use CodeIgniter\Config\BaseService;
 
 /**
@@ -33,7 +34,7 @@ class Services extends BaseService
             return static::getSharedInstance('jarMailer');
         }
 
-        return new Mailer(static::email(null, null, null));
+        return new Mailer(static::email(null, false));
     }
 
     /**
@@ -45,7 +46,7 @@ class Services extends BaseService
             return static::getSharedInstance('notifications');
         }
 
-        return new NotificationService(static::database(null, false)->connect());
+        return new NotificationService(Database::connect(null, false));
     }
 
     /**
@@ -57,7 +58,7 @@ class Services extends BaseService
             return static::getSharedInstance('subscriptions');
         }
 
-        $db = static::database(null, false)->connect();
+        $db = Database::connect(null, false);
 
         return new SubscriptionService(
             new SubscriptionModel($db),

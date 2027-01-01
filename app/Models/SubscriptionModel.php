@@ -29,32 +29,50 @@ class SubscriptionModel extends Model
      */
     public function ensureSchema(): void
     {
-        $this->db->query('CREATE TABLE IF NOT EXISTS subscriptions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            email TEXT NOT NULL,
-            ja_kodas INTEGER,
-            form_kodas INTEGER,
-            subscription_type TEXT NOT NULL DEFAULT \'person\',
-            verification_id TEXT,
-            verified INTEGER NOT NULL DEFAULT 0,
-            created_at TEXT
-        )');
-
-        $columns = $this->columnNames('subscriptions');
-
-        $missing = [
+        $requiredColumns = [
             'form_kodas'        => 'ALTER TABLE subscriptions ADD COLUMN form_kodas INTEGER',
             'subscription_type' => 'ALTER TABLE subscriptions ADD COLUMN subscription_type TEXT NOT NULL DEFAULT \'person\'',
             'verified'          => 'ALTER TABLE subscriptions ADD COLUMN verified INTEGER NOT NULL DEFAULT 0',
             'verification_id'   => 'ALTER TABLE subscriptions ADD COLUMN verification_id TEXT',
         ];
 
-        foreach ($missing as $column => $sql) {
+        if ($this->db->tableExists('subscriptions')) {
+            // Fast path: an up to date table needs nothing but the indexes.
+            $columns = $this->columnNames('subscriptions');
+            if (array_diff_key($requiredColumns, $columns) === []) {
+                $this->ensureIndexes();
+
+                return;
+            }
+        } else {
+            $this->db->query('CREATE TABLE IF NOT EXISTS subscriptions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT NOT NULL,
+                ja_kodas INTEGER,
+                form_kodas INTEGER,
+                subscription_type TEXT NOT NULL DEFAULT \'person\',
+                verification_id TEXT,
+                verified INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT
+            )');
+
+            $columns = $this->columnNames('subscriptions');
+        }
+
+        foreach ($requiredColumns as $column => $sql) {
             if (! isset($columns[$column])) {
                 $this->db->query($sql);
             }
         }
 
+        $this->ensureIndexes();
+    }
+
+    /**
+     * Indexes used by the subscription lookups.
+     */
+    private function ensureIndexes(): void
+    {
         $this->db->query('CREATE INDEX IF NOT EXISTS idx_subscriptions_email ON subscriptions(email)');
         $this->db->query('CREATE INDEX IF NOT EXISTS idx_subscriptions_person ON subscriptions(ja_kodas)');
         $this->db->query('CREATE INDEX IF NOT EXISTS idx_subscriptions_form ON subscriptions(form_kodas)');
