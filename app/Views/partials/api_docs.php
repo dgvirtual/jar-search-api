@@ -1,5 +1,5 @@
 <?php
-$apiUrl = site_url('api.php');
+$apiUrl = site_url('api');
 ?>
 <div class="card my-3">
     <div class="card-body bg-light">
