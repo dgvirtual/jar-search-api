@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Database\JarSqlite3\Connection;
+use App\Libraries\DatabasePath;
 use CodeIgniter\Controller;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\HTTP\CLIRequest;
@@ -50,7 +51,7 @@ abstract class BaseController extends Controller
      */
     protected function databaseExists(): bool
     {
-        return is_file($this->databasePath());
+        return DatabasePath::exists();
     }
 
     /**
@@ -58,13 +59,7 @@ abstract class BaseController extends Controller
      */
     protected function databasePath(): string
     {
-        $database = (string) config('Database')->default['database'];
-
-        if ($database !== ':memory:' && ! str_contains($database, DIRECTORY_SEPARATOR)) {
-            return WRITEPATH . $database;
-        }
-
-        return $database;
+        return DatabasePath::current();
     }
 
     /**
