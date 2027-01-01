@@ -77,11 +77,34 @@ function jar_getfile_env_value($file, $name)
 }
 
 /**
- * The shared secret: from the environment or from a .env file near the script.
+ * The shared secret: read from getfile.config.php beside this file,
+ * with optional environment / .env fallback if desired.
  */
-function jar_getfile_api_key()
+function jar_getfile_api_key(): string
 {
-    return 'ohsonotsecretitIs';
+    static $apiKey = null;
+
+    if ($apiKey !== null) {
+        return $apiKey;
+    }
+
+    $configPath = __DIR__ . '/getfile.config.php';
+
+    if (is_file($configPath)) {
+        $config = require $configPath;
+
+        if (is_array($config) && !empty($config['api_key']) && is_string($config['api_key'])) {
+            return $apiKey = $config['api_key'];
+        }
+    }
+
+    // Optional fallback to environment variable
+    $envKey = getenv('JAR_GETFILE_API_KEY');
+    if (is_string($envKey) && $envKey !== '') {
+        return $apiKey = $envKey;
+    }
+
+    throw new RuntimeException('Missing API key in getfile.config.php');
 }
 
 /**
