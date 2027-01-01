@@ -51,6 +51,9 @@ class PersonRules
 
     /**
      * A comma separated list of codes may only contain digits and commas.
+     *
+     * Whitespace around the commas is tolerated, because that is how users
+     * write the list ("110005648, 110011925").
      */
     public function isValidCodeList(string $ids): bool
     {
@@ -58,7 +61,7 @@ class PersonRules
             return true;
         }
 
-        return (bool) preg_match('/^[0-9,]+$/', $ids);
+        return (bool) preg_match('/^[0-9,\s]+$/', $ids);
     }
 
     /**

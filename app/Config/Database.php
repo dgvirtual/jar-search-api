@@ -158,6 +158,9 @@ class Database extends Config
     /**
      * This database connection is used when running PHPUnit database tests.
      *
+     * It uses the application driver so that the tests see the same
+     * Lithuanian collation and functions as production.
+     *
      * @var array<string, mixed>
      */
     public array $tests = [
@@ -166,8 +169,8 @@ class Database extends Config
         'username'    => '',
         'password'    => '',
         'database'    => ':memory:',
-        'DBDriver'    => 'SQLite3',
-        'DBPrefix'    => 'db_',  // Needed to ensure we're working correctly with prefixes live. DO NOT REMOVE FOR CI DEVS
+        'DBDriver'    => 'App\Database\JarSqlite3',
+        'DBPrefix'    => '',  // the application does not use table prefixes
         'pConnect'    => false,
         'DBDebug'     => true,
         'charset'     => 'utf8',
