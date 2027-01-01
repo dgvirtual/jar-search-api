@@ -59,6 +59,9 @@ adminer*
 libSqliteIcu.so
 test.php
 
+# Development launcher runtime files (./am: PIDs and logs)
+.am/
+
 #-------------------------
 # Build Output
 #-------------------------

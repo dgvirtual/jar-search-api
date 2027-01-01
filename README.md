@@ -67,6 +67,44 @@ cp env .env
 Then edit `.env` (see [Configuration](#configuration)). The settings that have
 to be reviewed are `app.baseURL`, `jar.adminEmail` and `jar.fromEmail`.
 
+### Local development with Mailpit (optional shortcut)
+
+Instead of steps 2–4 by hand there is a launcher script, `./am` (a symlink to
+`app-manage.sh`). It runs the CodeIgniter app natively and starts Mailpit in
+Docker so that every outgoing message — subscription confirmations and cron
+reports — is captured instead of mailed, and can be read at
+<http://localhost:8025>:
+
+```bash
+./am install     # composer install + .env (with the Mailpit settings) + database
+./am up -d       # Mailpit (Docker) + app on :8080 + notification sender
+./am status      # app, sender and Mailpit
+./am logs app -f # or: logs scheduler -f, logs mailpit -f
+./am down        # stop everything (down -v also drops the captured mail)
+```
+
+If the `am` symlink is missing after cloning, create it once with
+`ln -s app-manage.sh am`. Mailpit is the only container (see
+[`docker-compose.yml`](./docker-compose.yml)); it binds to loopback by default —
+set `MAILPIT_BIND=0.0.0.0` to expose it on the LAN. Runtime files (PIDs, logs)
+live in `.am/`, which is git-ignored.
+
+Other commands: `./am doctor`, `./am init-db`, `./am spark <args>`, `./am emails`
+(one notification batch), `./am cron`, `./am test`, `./am compose ps`,
+`./am mailpit`. Run `./am help` for the full list.
+
+The mail settings the launcher writes into `.env` are:
+
+```
+email.protocol = smtp
+email.SMTPHost = 127.0.0.1
+email.SMTPPort = 1025
+email.SMTPCrypto =
+email.mailType = html
+```
+
+`email.SMTPCrypto` has to stay empty: Mailpit speaks plain SMTP.
+
 ### Step 3. Point the web server at `public/`
 
 Only the `public/` directory should be publicly accessible; the application
@@ -107,7 +145,7 @@ All settings live in `.env`; the defaults are in `app/Config/Jar.php` and
 `app/Config/Database.php`. A commented template is the [`env`](./env) file.
 
 | Setting | Meaning |
-|---------|---------|
+| --------- | --------- |
 | `app.baseURL` | Full URL of the site, with a trailing slash. It has to match the host **and port** you open the site on, otherwise the asset and API URLs point elsewhere |
 | `database.default.database` | SQLite file name (resolved inside `writable/`) or absolute path |
 | `jar.adminEmail` | Receives cron reports and failure notices |
@@ -129,13 +167,13 @@ use SMTP instead of the local mail transport.
 ## Running
 
 ```bash
-php spark serve --port 5000   # development server, document root public/
+php spark serve --port 8080   # development server, document root public/
 ```
 
 The pages are:
 
 | Path | Content |
-|------|---------|
+| ------ | --------- |
 | `/` | Search page |
 | `/api.php`, `/api` | Public API |
 | `/subscribe.php` | Subscription requests (JSON) and confirmation links |
@@ -150,7 +188,7 @@ confirmation links and third-party API clients keep working; the clean aliases
 
 ## The API
 
-The public API answers on `/api.php` (the historical path) and on `/api`. Both
+The public API answers on `/api` (the historical path) and on `/api`. Both
 serve the same controller, so existing clients do not have to change anything:
 
 ```bash
@@ -169,7 +207,7 @@ Parameters (`ids`, `title`, `addr`, `form`, `status`, `reg_from`, `reg_to`,
 All scheduled work is a spark command, so the whole schedule lives in code:
 
 | Command | What it does |
-|---------|--------------|
+| --------- | -------------- |
 | `php spark jar:cron` | Hourly dispatcher: runs the jobs that are due right now |
 | `php spark jar:import persons checkifnew` | Imports the daily open data file of a table |
 | `php spark jar:journal` | Parses the newest registry journal and notifies subscribers |
@@ -292,6 +330,9 @@ public/                document root: index.php, favicon, assets/
 tests/                 phpunit unit and feature tests
 writable/              SQLite database, logs, cache, downloaded open data
 legacy/                frozen plain-PHP implementation, kept for reference
+app-manage.sh, am      development launcher (app + Mailpit + notification sender)
+docker-compose.yml     Mailpit development service
+bin/dev-scheduler.sh   runs the cron line in development
 ```
 
 ## Licence
