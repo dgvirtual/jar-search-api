@@ -54,6 +54,11 @@ say "Deploying $(git rev-parse --short HEAD) - $(git log -1 --pretty=%s)"
 say "Installing composer dependencies (--no-dev)"
 composer install --no-dev --optimize-autoloader --no-interaction --no-progress --prefer-dist
 
+# A fresh clone has none of these (git only tracks the index.html placeholders),
+# and the framework expects them to exist and to be writable.
+say "Preparing writable/"
+mkdir -p writable/cache writable/logs writable/session writable/uploads writable/debugbar
+
 # The database of an existing installation is upgraded by the application
 # itself (the schema is created by `php spark jar:init` on a fresh host only),
 # so the deploy just proves that the new code can read it.
