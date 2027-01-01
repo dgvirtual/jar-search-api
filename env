@@ -1,0 +1,70 @@
+#--------------------------------------------------------------------
+# Example environment configuration for the Lithuanian legal persons
+# search application (CodeIgniter 4).
+#
+# Copy this file to `.env` and adjust the values. Everything that is
+# commented out falls back to the default from the Config class.
+#--------------------------------------------------------------------
+
+#--------------------------------------------------------------------
+# ENVIRONMENT
+#--------------------------------------------------------------------
+# development | testing | production
+CI_ENVIRONMENT = production
+
+#--------------------------------------------------------------------
+# APP
+#--------------------------------------------------------------------
+# Full URL of the site WITH a trailing slash. This is the old BASE_URL.
+app.baseURL = 'http://localhost:5000/'
+# app.forceGlobalSecureRequests = false
+# app.CSPEnabled = false
+
+#--------------------------------------------------------------------
+# DATABASE
+#--------------------------------------------------------------------
+# The application uses SQLite. Only the file name is needed; it is
+# resolved inside writable/ unless an absolute path is given.
+database.default.DBDriver = App\Database\JarSqlite3
+database.default.database = persons.db
+# database.default.busyTimeout = 2000
+
+#--------------------------------------------------------------------
+# JAR APPLICATION SETTINGS
+#--------------------------------------------------------------------
+# Admin e-mail address that receives cron reports and error notices.
+jar.adminEmail = 'you@example.com'
+# Sender used in the From: header of all outgoing mail.
+jar.fromEmail = 'Juridinių asmenų paieška <jar@example.com>'
+# Shared secret for the getfile.php scraping proxy endpoint.
+jar.proxyApiKey = 'SomeVerySecretKEy'
+
+# Proxies used to read person data from the Centre of Registers.
+# Every key has to be prefixed with `jar.scrapProxies.proxy_`.
+jar.scrapProxies.proxy_here = 'BASE_URLgetfile.php?apikey=PROXY_API_KEY&url='
+
+# Subscriptions: comma separated e-mails without limits, how many
+# subscriptions a single address may hold, how many separate alerts a
+# recipient gets per day and how many mails one sender run may send.
+jar.subscriptionsUnlimited = ''
+jar.subscriptionLimit = 10
+jar.subscriptionEmailDailyLimit = 5
+jar.emailSendBatchLimit = 5
+
+#--------------------------------------------------------------------
+# SQLITE EXTENSIONS
+#--------------------------------------------------------------------
+# Optional SQLite3 extension binaries. Leave empty to disable.
+# jar.sqliteIcuExt = libSqliteIcu.so
+# jar.sqlitePcreExt = pcre.so
+
+#--------------------------------------------------------------------
+# SESSION
+#--------------------------------------------------------------------
+# session.driver = 'CodeIgniter\Session\Handlers\FileHandler'
+# session.savePath = null
+
+#--------------------------------------------------------------------
+# LOGGER
+#--------------------------------------------------------------------
+# logger.threshold = 4

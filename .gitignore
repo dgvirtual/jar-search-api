@@ -1,6 +1,84 @@
-.vscode/*
-writable/*
-adminer*
+#-------------------------
+# Operating Specific Junk Files
+#-------------------------
+.DS_Store
+.AppleDouble
+.AppleDouble
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+*~
+
+#-------------------------
+# Environment Files
+#-------------------------
+# These should never be under version control, as it poses a security risk.
 .env
-test.php
+
+#-------------------------
+# Local Configuration
+#-------------------------
+/phpunit.xml
+
+#-------------------------
+# Temporary Files
+#-------------------------
+/writable/cache/*
+!/writable/cache/index.html
+
+/writable/logs/*
+!/writable/logs/index.html
+
+/writable/session/*
+!/writable/session/index.html
+
+/writable/uploads/*
+!/writable/uploads/index.html
+
+/writable/debugbar/*
+!/writable/debugbar/index.html
+
+php_errors.log
+
+#-------------------------
+# Application data
+#-------------------------
+# SQLite database, downloaded register files and scratch output of the
+# scraper/journal parser. All of it lives in writable/ and never in git.
+/writable/persons.db
+/writable/persons.db-*
+/writable/*.csv
+/writable/*.html
+/writable/*.pdf
+/writable/*.png
+/writable/*.log
+/writable/*.lock
+
+# Local tools / binaries
+adminer*
 libSqliteIcu.so
+test.php
+
+#-------------------------
+# Build Output
+#-------------------------
+/build/
+
+#-------------------------
+# Composer
+#-------------------------
+vendor/
+
+#-------------------------
+# IDE / Development Files
+#-------------------------
+.idea/
+*.iml
+/nbproject/
+/nbbuild/
+*.sublime-workspace
+*.sublime-project
+.phpintel
+
+# Visual Studio Code
+.vscode/*
