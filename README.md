@@ -108,7 +108,7 @@ All settings live in `.env`; the defaults are in `app/Config/Jar.php` and
 
 | Setting | Meaning |
 |---------|---------|
-| `app.baseURL` | Full URL of the site, with a trailing slash |
+| `app.baseURL` | Full URL of the site, with a trailing slash. It has to match the host **and port** you open the site on, otherwise the asset and API URLs point elsewhere |
 | `database.default.database` | SQLite file name (resolved inside `writable/`) or absolute path |
 | `jar.adminEmail` | Receives cron reports and failure notices |
 | `jar.fromEmail` | `From:` address of all outgoing mail |

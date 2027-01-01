@@ -13,7 +13,7 @@ const jarConfig = (() => {
     const source = document.getElementById('jar-bootstrap');
 
     if (!source) {
-        return { apiUrl: 'api.php', subscribeUrl: 'subscribe.php', baseUrl: '/', forms: [], statuses: [] };
+        return { apiUrl: 'api.php', subscribeUrl: 'subscribe.php', baseUrl: '/', forms: [], statuses: [], state: {} };
     }
 
     return JSON.parse(source.textContent);
@@ -61,23 +61,16 @@ document.addEventListener('DOMContentLoaded', () => {
  * Alpine.js component of the search page.
  */
 function legalPersonApp() {
+    // The form state is rendered by the server (app/Views/search/index.php), so
+    // the fields and this component share one definition of the defaults.
+    const state = JSON.parse(JSON.stringify(jarConfig.state ?? {}));
+
     return {
-        subscription: { ja_kodas: '', ja_pavadinimas: '', email: '' },
-        formSubscription: { form_kodas: '', email: '' },
+        ...state,
+
         formSubscriptionEntityCount: null,
         formSubscriptionCountLoading: false,
         formSubscriptionCountError: '',
-
-        legalPersonIds: '',
-        legalPersonTitle: '',
-        legalPersonAddr: '',
-        legalPersonForm: '',
-        legalPersonStatus: '',
-        regFrom: '',
-        regTo: '',
-        unregFrom: '',
-        unregTo: '',
-        showLiquidated: false,
 
         legalPersons: [],
         count: {},

@@ -45,11 +45,55 @@
 <?= $this->endSection() ?>
 
 <?= $this->section('scripts') ?>
+<?php
+// The URLs of the AJAX endpoints are root relative: the page always talks to
+// the host it was served from, even when app.baseURL points somewhere else.
+$relativeUrl = static fn (string $path): string => parse_url(site_url($path), PHP_URL_PATH) ?? $path;
+
+// Initial state of the form fields. It is rendered here, not in the JavaScript
+// file, so the two cannot drift apart.
+$initialState = [
+    'legalPersonIds'    => '',
+    'legalPersonTitle'  => '',
+    'legalPersonAddr'   => '',
+    'legalPersonForm'   => '',
+    'legalPersonStatus' => '',
+    'regFrom'           => '',
+    'regTo'             => '',
+    'unregFrom'         => '',
+    'unregTo'           => '',
+    'showLiquidated'    => false,
+    'subscription'      => ['ja_kodas' => '', 'ja_pavadinimas' => '', 'email' => ''],
+    'formSubscription'  => ['form_kodas' => '', 'email' => ''],
+];
+?>
 <script type="application/json" id="jar-bootstrap"><?= json_encode([
-    'apiUrl'       => site_url('api.php'),
-    'subscribeUrl' => site_url('subscribe.php'),
+    'apiUrl'       => $relativeUrl('api.php'),
+    'subscribeUrl' => $relativeUrl('subscribe.php'),
     'baseUrl'      => base_url('/'),
     'forms'        => $forms,
     'statuses'     => $statuses,
+    'state'        => $initialState,
 ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?></script>
+<script>
+    /*
+     * Fallback component.
+     *
+     * If search-app.js cannot be loaded (a wrong app.baseURL is the usual
+     * reason), Alpine would evaluate the x-model bindings against an empty
+     * scope and write the string "undefined" into every form field. Registering
+     * the empty state here keeps the page readable and the fields empty; the
+     * real component replaces it as soon as the script runs.
+     */
+    window.legalPersonApp = window.legalPersonApp || (function () {
+        const config = JSON.parse(document.getElementById('jar-bootstrap').textContent);
+
+        return function () {
+            return Object.assign(JSON.parse(JSON.stringify(config.state || {})), {
+                legalForms: config.forms || [],
+                legalStatuses: config.statuses || [],
+            });
+        };
+    })();
+</script>
 <?= $this->endSection() ?>
