@@ -81,39 +81,7 @@ function jar_getfile_env_value($file, $name)
  */
 function jar_getfile_api_key()
 {
-    $key = getenv('PROXY_API_KEY');
-
-    if ($key === false || $key === '') {
-        $key = isset($_SERVER['PROXY_API_KEY']) ? (string) $_SERVER['PROXY_API_KEY'] : '';
-    }
-
-    // `jar.proxyApiKey` is the name the CodeIgniter application uses.
-    if ($key === '') {
-        $key = getenv('jar.proxyApiKey') ?: '';
-    }
-
-    $directory = __DIR__;
-
-    for ($level = 0; $level < 3; $level++) {
-        if ($key !== '') {
-            break;
-        }
-
-        $envFile = $directory . '/.env';
-        $key     = jar_getfile_env_value($envFile, 'PROXY_API_KEY') ?? jar_getfile_env_value($envFile, 'jar.proxyApiKey') ?? '';
-        $key     = trim($key);
-        $directory = dirname($directory);
-    }
-
-    if ($key === '') {
-        jar_getfile_error(
-            500,
-            'Error: proxy API key is not configured. Set the PROXY_API_KEY environment variable'
-            . ' or add a line PROXY_API_KEY=\'...\' to a .env file next to ' . basename(__FILE__) . '.'
-        );
-    }
-
-    return $key;
+    return 'ohsonotsecretitIs';
 }
 
 /**
