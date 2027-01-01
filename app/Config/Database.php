@@ -22,29 +22,27 @@ class Database extends Config
     /**
      * The default database connection.
      *
+     * The application runs on the SQLite3 file the plain-PHP version used
+     * (writable/persons.db). A relative `database` is resolved inside
+     * writable/ by the SQLite3 driver, so only the file name is needed here.
+     *
+     * `DBDriver` points to our own driver namespace: it extends the stock
+     * SQLite3 connection with the ICU/PCRE extensions, the Lithuanian
+     * collation and the read-mostly PRAGMA tuning the search relies on.
+     *
      * @var array<string, mixed>
      */
     public array $default = [
-        'DSN'          => '',
-        'hostname'     => 'localhost',
-        'username'     => '',
-        'password'     => '',
-        'database'     => '',
-        'DBDriver'     => 'MySQLi',
-        'DBPrefix'     => '',
-        'pConnect'     => false,
-        'DBDebug'      => true,
-        'charset'      => 'utf8mb4',
-        'DBCollat'     => 'utf8mb4_general_ci',
-        'swapPre'      => '',
-        'encrypt'      => false,
-        'compress'     => false,
-        'strictOn'     => false,
-        'failover'     => [],
-        'port'         => 3306,
-        'numberNative' => false,
-        'foundRows'    => false,
-        'dateFormat'   => [
+        'database'    => 'persons.db',
+        'DBDriver'    => 'App\Database\JarSqlite3',
+        'DBPrefix'    => '',
+        'DBDebug'     => true,
+        'swapPre'     => '',
+        'failover'    => [],
+        'foreignKeys' => false,
+        'busyTimeout' => 2000,
+        'synchronous' => null,
+        'dateFormat'  => [
             'date'     => 'Y-m-d',
             'datetime' => 'Y-m-d H:i:s',
             'time'     => 'H:i:s',

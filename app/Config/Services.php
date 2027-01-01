@@ -2,6 +2,11 @@
 
 namespace Config;
 
+use App\Libraries\Mailer;
+use App\Libraries\NotificationService;
+use App\Libraries\SubscriptionService;
+use App\Models\PersonModel;
+use App\Models\SubscriptionModel;
 use CodeIgniter\Config\BaseService;
 
 /**
@@ -19,14 +24,45 @@ use CodeIgniter\Config\BaseService;
  */
 class Services extends BaseService
 {
-    /*
-     * public static function example($getShared = true)
-     * {
-     *     if ($getShared) {
-     *         return static::getSharedInstance('example');
-     *     }
-     *
-     *     return new \CodeIgniter\Example();
-     * }
+    /**
+     * Mailer used for every outgoing message.
      */
+    public static function jarMailer(bool $getShared = true): Mailer
+    {
+        if ($getShared) {
+            return static::getSharedInstance('jarMailer');
+        }
+
+        return new Mailer(static::email(null, null, null));
+    }
+
+    /**
+     * Queueing and delivery of subscriber notifications.
+     */
+    public static function notifications(bool $getShared = true): NotificationService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('notifications');
+        }
+
+        return new NotificationService(static::database(null, false)->connect());
+    }
+
+    /**
+     * Subscription limits, management key and management session.
+     */
+    public static function subscriptions(bool $getShared = true): SubscriptionService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('subscriptions');
+        }
+
+        $db = static::database(null, false)->connect();
+
+        return new SubscriptionService(
+            new SubscriptionModel($db),
+            new PersonModel($db),
+            config('Jar')
+        );
+    }
 }
