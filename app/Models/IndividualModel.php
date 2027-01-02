@@ -324,6 +324,39 @@ class IndividualModel extends Model
     }
 
     /**
+     * Writes the harvested names to a CSV file another installation can import
+     * (`jar:journal-import`).
+     *
+     * @return int number of rows written
+     */
+    public function exportNamesToCsv(string $path): int
+    {
+        $handle = fopen($path, 'w');
+
+        if ($handle === false) {
+            throw new \RuntimeException('Could not open the CSV file for writing: ' . $path);
+        }
+
+        fputcsv($handle, ['ja_kodas', 'ja_pavadinimas', 'tikr_statusas', 'tikr_data'], '|');
+
+        $rows = 0;
+        foreach ($this->db->query(
+            'SELECT ja_kodas, ja_pavadinimas, tikr_statusas, tikr_data
+             FROM individual
+             WHERE tikr_statusas = ?
+             ORDER BY ja_kodas',
+            [self::STATUS_SUCCESS]
+        )->getResultArray() as $row) {
+            fputcsv($handle, $row, '|');
+            $rows++;
+        }
+
+        fclose($handle);
+
+        return $rows;
+    }
+
+    /**
      * Rows that still carry one of the LEGACY_EMPTY_STATUSES wordings.
      *
      * They say the same thing as STATUS_DOCPAGE_EMPTY: the registry document

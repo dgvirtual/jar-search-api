@@ -32,7 +32,7 @@ class JarJournalBackfill extends BaseCommand
     protected $description = 'Imports individual enterprise names from the older registry journals.';
     protected $usage       = 'jar:journal-backfill [--limit N] [--oid N]';
     protected $options     = [
-        '--limit' => 'How many journals to process in this run (default 10).',
+        '--limit' => 'How many journals to process in this run (default 10, 0 = everything pending).',
         '--oid'   => 'Process one specific journal, whatever its state in the index.',
     ];
 
@@ -41,6 +41,11 @@ class JarJournalBackfill extends BaseCommand
      * a nightly batch of ten gets through the whole archive in about a year.
      */
     private const DEFAULT_LIMIT = 10;
+
+    /**
+     * Journals pulled from the index at a time while working through the queue.
+     */
+    private const FETCH_SIZE = 50;
 
     public function run(array $params)
     {
@@ -72,6 +77,10 @@ class JarJournalBackfill extends BaseCommand
 
         $limit = $this->intOption($params, 'limit') ?? self::DEFAULT_LIMIT;
 
+        if ($limit === 0) {
+            $limit = PHP_INT_MAX;
+        }
+
         if ($publications->pending(1) === []) {
             CLI::write('No journal is waiting to be backfilled.');
 
@@ -81,11 +90,12 @@ class JarJournalBackfill extends BaseCommand
         $read    = 0;
         $skipped = 0;
         $stored  = 0;
+        $stopped = false;
 
         // A journal that the daily run already stored is skipped for free, so
         // it does not use up the batch: read until the limit is reached.
-        while ($read < $limit) {
-            $pending = $publications->pending($limit - $read);
+        while (! $stopped && $read < $limit) {
+            $pending = $publications->pending(min(self::FETCH_SIZE, $limit - $read));
 
             if ($pending === []) {
                 break;
@@ -100,6 +110,14 @@ class JarJournalBackfill extends BaseCommand
                     continue;
                 }
 
+                if ($outcome['stopped']) {
+                    // The registry refused the download: the journal stays
+                    // pending, so the next run picks it up again.
+                    $stopped = true;
+
+                    break;
+                }
+
                 $read++;
                 $stored += $outcome['names'];
 
@@ -110,10 +128,11 @@ class JarJournalBackfill extends BaseCommand
         }
 
         CLI::write(sprintf(
-            'Journal backfill: %d journals read, %d already imported, %d names stored.',
+            'Journal backfill: %d journals read, %d already imported, %d names stored%s.',
             $read,
             $skipped,
-            $stored
+            $stored,
+            $stopped ? ' (stopped: the registry refused a download)' : ''
         ));
 
         return EXIT_SUCCESS;
@@ -122,10 +141,13 @@ class JarJournalBackfill extends BaseCommand
     /**
      * Reads one journal and stores the individual enterprise names it carries.
      *
+     * `stopped` means the journal could not be downloaded at all (the registry
+     * refused or timed out) and has to stay pending for a later run.
+     *
      * @param array<string, mixed> $publication journal_publications row
      * @param array<string, int>   $formCodes   long form name => code
      *
-     * @return array{skipped: bool, names: int}
+     * @return array{skipped: bool, names: int, stopped: bool}
      */
     private function process(
         array $publication,
@@ -142,22 +164,36 @@ class JarJournalBackfill extends BaseCommand
         if ($this->alreadyImported((string) $publication['number'])) {
             $publications->markProcessed($oid, 'already imported');
 
-            return ['skipped' => true, 'names' => 0];
+            return ['skipped' => true, 'names' => 0, 'stopped' => false];
         }
 
-        $entities = $this->readJournal($jar, $parser, $oid);
+        $journal = $this->readJournal($jar, $parser, $oid);
 
-        if ($entities === null) {
+        if ($journal['failure'] === 'download') {
+            CLI::write(
+                sprintf(
+                    '%s (oid %d): download failed, the journal stays pending - stopping here.',
+                    $publication['number'],
+                    $oid
+                ),
+                'yellow'
+            );
+
+            return ['skipped' => false, 'names' => 0, 'stopped' => true];
+        }
+
+        if ($journal['entities'] === null) {
             $publications->markProcessed($oid, 'not readable');
             CLI::write(
                 sprintf('%s (oid %d): could not read the journal.', $publication['number'], $oid),
                 'yellow'
             );
 
-            return ['skipped' => false, 'names' => 0];
+            return ['skipped' => false, 'names' => 0, 'stopped' => false];
         }
 
-        $names = $individuals->storeJournalEntities($entities, $formCodes);
+        $entities = $journal['entities'];
+        $names    = $individuals->storeJournalEntities($entities, $formCodes);
 
         $publications->markProcessed($oid, sprintf('%d entries, %d names', count($entities), $names));
 
@@ -170,21 +206,25 @@ class JarJournalBackfill extends BaseCommand
             $names
         ));
 
-        return ['skipped' => false, 'names' => $names];
+        return ['skipped' => false, 'names' => $names, 'stopped' => false];
     }
 
     /**
      * Downloads one journal, converts its PDF with pdftohtml and parses the
      * registration part of it.
      *
-     * @return list<array<string, mixed>>|null null when the journal cannot be read
+     * `failure` is `download` when the registry did not hand the PDF over (that
+     * says nothing about the journal), and `unreadable` when the file came but
+     * could not be converted or parsed.
+     *
+     * @return array{entities: list<array<string, mixed>>|null, failure: string|null}
      */
-    private function readJournal(Jar $jar, JournalParser $parser, int $oid): ?array
+    private function readJournal(Jar $jar, JournalParser $parser, int $oid): array
     {
         $dir = WRITEPATH . 'journal-backfill/' . $oid;
 
         if (! is_dir($dir) && ! mkdir($dir, 0o775, true) && ! is_dir($dir)) {
-            return null;
+            return ['entities' => null, 'failure' => 'unreadable'];
         }
 
         try {
@@ -192,7 +232,7 @@ class JarJournalBackfill extends BaseCommand
                 stream_context_create(['http' => ['timeout' => 120]]));
 
             if ($pdf === false || $pdf === '') {
-                return null;
+                return ['entities' => null, 'failure' => 'download'];
             }
 
             file_put_contents($dir . '/content.pdf', $pdf);
@@ -202,17 +242,20 @@ class JarJournalBackfill extends BaseCommand
             $htmlPath = $dir . '/contents.html';
 
             if (! is_file($htmlPath)) {
-                return null;
+                return ['entities' => null, 'failure' => 'unreadable'];
             }
 
-            return $parser->parseRegistrations((string) file_get_contents($htmlPath));
+            return [
+                'entities' => $parser->parseRegistrations((string) file_get_contents($htmlPath)),
+                'failure'  => null,
+            ];
         } catch (Throwable $e) {
             log_message('warning', 'Journal {oid} could not be read: {message}', [
                 'oid'     => $oid,
                 'message' => $e->getMessage(),
             ]);
 
-            return null;
+            return ['entities' => null, 'failure' => 'unreadable'];
         } finally {
             $this->cleanUp($dir);
         }

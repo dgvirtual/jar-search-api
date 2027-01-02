@@ -47,6 +47,7 @@ php_errors.log
 # scraper/journal parser. All of it lives in writable/ and never in git.
 /writable/persons.db
 /writable/journal-backfill/
+/writable/journal-export/
 /writable/persons.db-*
 /writable/*.csv
 /writable/*.html

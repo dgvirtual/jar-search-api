@@ -93,6 +93,94 @@ class JournalPublicationModel extends Model
     }
 
     /**
+     * Writes the processed publications to a CSV file another installation can
+     * import (`jar:journal-import`).
+     *
+     * @return int number of rows written
+     */
+    public function exportProcessedToCsv(string $path): int
+    {
+        $handle = fopen($path, 'w');
+
+        if ($handle === false) {
+            throw new \RuntimeException('Could not open the CSV file for writing: ' . $path);
+        }
+
+        fputcsv($handle, ['oid', 'published_on', 'number', 'processed_at', 'note'], '|');
+
+        $rows = 0;
+        foreach ($this->db->query(
+            'SELECT oid, published_on, number, processed_at, note
+             FROM journal_publications
+             WHERE processed_at IS NOT NULL
+             ORDER BY published_on DESC'
+        )->getResultArray() as $row) {
+            fputcsv($handle, $row, '|');
+            $rows++;
+        }
+
+        fclose($handle);
+
+        return $rows;
+    }
+
+    /**
+     * Marks the publications of an exported list as processed here.
+     *
+     * A publication that this database has not seen yet is added to the index
+     * from the row itself, so the import does not depend on the index being
+     * built first.
+     *
+     * @param list<array<string, mixed>> $rows oid, published_on, number, processed_at, note
+     *
+     * @return array{marked: int, skipped: int}
+     */
+    public function importProcessed(array $rows): array
+    {
+        $marked  = 0;
+        $skipped = 0;
+
+        foreach ($rows as $row) {
+            $oid      = (int) $row['oid'];
+            $existing = $this->db->query(
+                'SELECT processed_at FROM journal_publications WHERE oid = ?',
+                [$oid]
+            )->getRowArray();
+
+            if ($existing === null) {
+                $this->db->query(
+                    'INSERT INTO journal_publications (oid, published_on, number, processed_at, note)
+                     VALUES (?, ?, ?, ?, ?)',
+                    [
+                        $oid,
+                        (string) $row['published_on'],
+                        (string) $row['number'],
+                        $row['processed_at'] ?? date('Y-m-d H:i:s'),
+                        $row['note'] ?? null,
+                    ]
+                );
+                $marked++;
+
+                continue;
+            }
+
+            if ($existing['processed_at'] === null) {
+                $this->db->query(
+                    'UPDATE journal_publications SET processed_at = ?, note = ? WHERE oid = ?',
+                    [$row['processed_at'] ?? date('Y-m-d H:i:s'), $row['note'] ?? null, $oid]
+                );
+                $marked++;
+
+                continue;
+            }
+
+            $skipped++;
+        }
+
+        return ['marked' => $marked, 'skipped' => $skipped];
+    }
+
+    /**
      * @return array{total: int, processed: int, pending: int}
      */
     public function counts(): array
