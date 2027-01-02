@@ -170,6 +170,30 @@ final class JournalPublicationTest extends CIUnitTestCase
         $this->assertSame(123456789, $entities[1]['ja_kodas']);
     }
 
+    public function testEntriesOfEverySectionAreParsedNotJustTheRegistrations(): void
+    {
+        // 1.5 Likvidavimas names an individual enterprise that no other section
+        // of this journal mentions; the last block is free text and has no
+        // name/code pair of its own.
+        $html = '<b>1.5 Likvidavimas</b><br/>'
+            . '<b>IĮ Testinė firma</b>, kodas&#160;<b>123456789</b><br/>'
+            . 'Teisinė forma: Individuali įmonė. Teisinis statusas: Likviduojamas.<br/>'
+            . '- - -<br/>'
+            . '<b>UAB "Kita"</b>, kodas&#160;<b>300135944</b><br/>'
+            . 'Teisinė forma: Uždaroji akcinė bendrovė. Teisinis statusas: Teisinis statusas neįregistruotas.<br/>'
+            . '- - -<br/>'
+            . 'Pranešame, kad UAB "BAROMA" (kodas 123952540) keičia pavadinimą į UAB "SJ INTERNA".<br/>'
+            . '- - -<br/>';
+
+        $entities = (new JournalParser())->parseEntries($html);
+
+        $this->assertCount(2, $entities);
+        $this->assertSame('IĮ Testinė firma', $entities[0]['ja_pavadinimas']);
+        $this->assertSame(123456789, $entities[0]['ja_kodas']);
+        $this->assertSame('Individuali įmonė', $entities[0]['forma']);
+        $this->assertSame('UAB "Kita"', $entities[1]['ja_pavadinimas']);
+    }
+
     public function testExportedNamesAndJournalsCanBeImportedOnAnotherInstallation(): void
     {
         $dir = sys_get_temp_dir() . '/jar-journal-export-test-' . getmypid();

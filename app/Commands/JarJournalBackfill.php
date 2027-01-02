@@ -254,7 +254,7 @@ class JarJournalBackfill extends BaseCommand
             }
 
             return [
-                'entities' => $parser->parseRegistrations((string) file_get_contents($htmlPath)),
+                'entities' => $parser->parseEntries((string) file_get_contents($htmlPath)),
                 'failure'  => null,
             ];
         } catch (Throwable $e) {

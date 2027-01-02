@@ -58,6 +58,48 @@ class JournalParser
     }
 
     /**
+     * Parses every entry of the whole journal, whatever section it is in.
+     *
+     * Sections 3.1-3.3 (registrations, deregistrations, changes) carry most of
+     * the names, but an individual enterprise can also be named in the public
+     * notices of 1.x/2.x or in the liquidation notices of 4.x. The block of a
+     * person looks the same everywhere: `<b>NAME</b>, kodas <b>CODE</b>`
+     * followed by the form, the status and the dates.
+     *
+     * Unlike parseRegistrations() this needs no section headings, which differ
+     * between the years (and in republished journals). Only blocks that do
+     * carry that name/code pair are used: in free text a name and a code need
+     * not belong together.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function parseEntries(string $webpage): array
+    {
+        $entries = [];
+
+        foreach (preg_split(self::BLOCK_PATTERN, $webpage) as $block) {
+            // Anything in front of the pair belongs to a section heading or a
+            // page footer and is not part of the entry.
+            if (preg_match(
+                '/<b>[^<]{2,200}<\/b>,\s*kodas(?:\s|&#160;)*<b>\d+<\/b>/u',
+                $block,
+                $matches,
+                PREG_OFFSET_CAPTURE
+            ) !== 1) {
+                continue;
+            }
+
+            $entity = $this->parseBlock(substr($block, $matches[0][1]));
+
+            if (! empty($entity['ja_pavadinimas']) && ! empty($entity['ja_kodas'])) {
+                $entries[] = $entity;
+            }
+        }
+
+        return $entries;
+    }
+
+    /**
      * Parses every section of a journal into notification-ready entries.
      *
      * @return list<array<string, mixed>>
