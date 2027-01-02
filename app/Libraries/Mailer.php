@@ -58,11 +58,17 @@ class Mailer
 
     /**
      * Wraps a message body into the HTML envelope used by the newsletter.
+     *
+     * Line breaks are turned into `<br>`: in HTML they are white space, so the
+     * plain-text reports (the nightly harvest report, the import and journal
+     * output) used to arrive as one long line in the mail clients. The
+     * message keeps any HTML it already carries (the subscriber notifications
+     * are built from markup), which `nl2br` leaves alone.
      */
     private function wrap(string $subject, string $message): string
     {
         return '<html><head><title>' . $subject . '</title></head>'
-            . '<body><p>' . $message . '</p></body></html>';
+            . '<body><div>' . nl2br($message, false) . '</div></body></html>';
     }
 
     /**
