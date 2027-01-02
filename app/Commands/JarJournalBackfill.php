@@ -48,9 +48,8 @@ class JarJournalBackfill extends BaseCommand
         $publications->ensureSchema();
 
         $limit   = $this->intOption($params, 'limit') ?? self::DEFAULT_LIMIT;
-        $pending = $publications->pending($limit);
 
-        if ($pending === []) {
+        if ($publications->pending(1) === []) {
             CLI::write('No journal is waiting to be backfilled.');
 
             return EXIT_SUCCESS;
@@ -60,46 +59,72 @@ class JarJournalBackfill extends BaseCommand
         $formCodes   = (new FormModel())->mapByCode();
         $parser      = new JournalParser();
 
-        $read   = 0;
-        $stored = 0;
+        $read    = 0;
+        $skipped = 0;
+        $stored  = 0;
 
-        foreach ($pending as $publication) {
-            $oid = (int) $publication['oid'];
+        // A journal that the daily run already stored is skipped for free, so
+        // it does not use up the batch: read until the limit is reached.
+        while ($read < $limit) {
+            $pending = $publications->pending($limit - $read);
 
-            // The daily journal run already stored the entries of this journal
-            // (they are in the journal table), so there is nothing to add.
-            if ($this->alreadyImported((string) $publication['number'])) {
-                $publications->markProcessed($oid, 'already imported');
-
-                continue;
+            if ($pending === []) {
+                break;
             }
 
-            $entities = $this->readJournal($jar, $parser, $oid);
+            foreach ($pending as $publication) {
+                $oid = (int) $publication['oid'];
 
-            if ($entities === null) {
-                $publications->markProcessed($oid, 'not readable');
-                CLI::write(sprintf('%s (oid %d): could not read the journal.', $publication['number'], $oid), 'yellow');
+                // The daily journal run already stored the entries of this
+                // journal (they are in the journal table), so there is nothing
+                // to add.
+                if ($this->alreadyImported((string) $publication['number'])) {
+                    $publications->markProcessed($oid, 'already imported');
+                    $skipped++;
 
-                continue;
+                    continue;
+                }
+
+                $entities = $this->readJournal($jar, $parser, $oid);
+
+                if ($entities === null) {
+                    $publications->markProcessed($oid, 'not readable');
+                    CLI::write(
+                        sprintf('%s (oid %d): could not read the journal.', $publication['number'], $oid),
+                        'yellow'
+                    );
+                    $read++;
+
+                    continue;
+                }
+
+                $names = $individuals->storeJournalEntities($entities, $formCodes);
+
+                $publications->markProcessed($oid, sprintf('%d entries, %d names', count($entities), $names));
+                $read++;
+                $stored += $names;
+
+                CLI::write(sprintf(
+                    '%s  %s  oid %d  entries %d  names %d',
+                    $publication['published_on'],
+                    $publication['number'],
+                    $oid,
+                    count($entities),
+                    $names
+                ));
+
+                if ($read >= $limit) {
+                    break;
+                }
             }
-
-            $names = $individuals->storeJournalEntities($entities, $formCodes);
-
-            $publications->markProcessed($oid, sprintf('%d entries, %d names', count($entities), $names));
-            $read++;
-            $stored += $names;
-
-            CLI::write(sprintf(
-                '%s  %s  oid %d  entries %d  names %d',
-                $publication['published_on'],
-                $publication['number'],
-                $oid,
-                count($entities),
-                $names
-            ));
         }
 
-        CLI::write(sprintf('Journal backfill: %d journals read, %d names stored.', $read, $stored));
+        CLI::write(sprintf(
+            'Journal backfill: %d journals read, %d already imported, %d names stored.',
+            $read,
+            $skipped,
+            $stored
+        ));
 
         return EXIT_SUCCESS;
     }
