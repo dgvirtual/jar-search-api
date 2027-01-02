@@ -134,6 +134,53 @@ class JournalParser
     }
 
     /**
+     * Reads one page of the registry publications index (publications.do).
+     *
+     * The page lists the journals newest first, 100 per page with
+     * `pageSize=100`.
+     *
+     * @return list<array{oid: int, published_on: string, number: string}>
+     */
+    public function publicationIndex(string $html): array
+    {
+        $dom = new DOMDocument();
+        @$dom->loadHTML($html);
+        $xpath = new DOMXPath($dom);
+
+        $rows = [];
+        foreach ($xpath->query('//table[contains(@class, "list")]//tr') as $row) {
+            $dateNode   = $xpath->query('./td[1]', $row)->item(0);
+            $numberNode = $xpath->query('./td[2]', $row)->item(0);
+            $linkNode   = $xpath->query('./td[3]/a', $row)->item(0);
+
+            if ($dateNode === null || $numberNode === null || $linkNode === null) {
+                continue;
+            }
+
+            if (! preg_match('/oid=(\d+)/', $linkNode->getAttribute('href'), $matches)) {
+                continue;
+            }
+
+            // The date cell of a republished journal carries a note as well:
+            // "2018-06-21 (atnaujintas 2018-06-22 10:58)".
+            $date   = substr(trim($dateNode->nodeValue), 0, 10);
+            $number = trim($numberNode->nodeValue);
+
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) !== 1 || $number === '') {
+                continue;
+            }
+
+            $rows[] = [
+                'oid'          => (int) $matches[1],
+                'published_on' => $date,
+                'number'       => $number,
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
      * Extracts the fields of one journal block.
      *
      * @return array<string, mixed>

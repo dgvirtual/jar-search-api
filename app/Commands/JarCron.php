@@ -65,6 +65,14 @@ class JarCron extends BaseCommand
             $jobs[] = ['jar:prune', 'database-maintenance'];
         }
 
+        // Night: refresh the index of the published journals and import the
+        // names of individual enterprises from the next batch of old journals
+        // (newest first, ten journals per night).
+        if ($hour === 3) {
+            $jobs[] = ['jar:journal-index', 'journal-index'];
+            $jobs[] = ['jar:journal-backfill --limit 10', 'journal-backfill'];
+        }
+
         // Workdays: pick up the daily open data of the registry.
         if ($hour === 0 && $weekday >= 1 && $weekday <= 5) {
             $jobs[] = ['jar:import persons checkifnew', 'persons'];

@@ -1,0 +1,157 @@
+<?php
+
+namespace Tests\Unit;
+
+use App\Libraries\JournalParser;
+use App\Models\IndividualModel;
+use App\Models\JournalPublicationModel;
+use CodeIgniter\Test\CIUnitTestCase;
+
+/**
+ * Tests of the journal index and of the names the old journals carry.
+ *
+ * @internal
+ */
+final class JournalPublicationTest extends CIUnitTestCase
+{
+    /**
+     * @var \CodeIgniter\Database\BaseConnection
+     */
+    private $connection;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        helper('search');
+
+        $this->connection = db_connect();
+        $this->connection->query('CREATE TABLE persons (
+            ja_kodas INTEGER PRIMARY KEY,
+            ja_pavadinimas TEXT,
+            form_kodas INTEGER,
+            stat_kodas INTEGER,
+            isreg_data TEXT,
+            ja_pavadinimas_lc TEXT,
+            adresas_norm TEXT
+        )');
+        $this->connection->query('CREATE TABLE forms (
+            form_kodas INTEGER PRIMARY KEY,
+            form_pavadinimas TEXT,
+            form_pav_ilgas TEXT,
+            tipas TEXT
+        )');
+        $this->connection->query('CREATE TABLE individual (
+            ja_kodas INTEGER PRIMARY KEY,
+            ja_pavadinimas TEXT,
+            tikr_statusas TEXT,
+            tikr_data TEXT
+        )');
+
+        $this->connection->query("INSERT INTO forms VALUES (210, 'Individuali įmonė', 'Individuali įmonė', 'Privatus')");
+        $this->connection->query("INSERT INTO forms VALUES (220, 'Komanditinė ūkinė bendrija', 'Komanditinė ūkinė bendrija', 'Privatus')");
+        $this->connection->query("INSERT INTO forms VALUES (310, 'Uždaroji akcinė bendrovė', 'Uždaroji akcinė bendrovė', 'Privatus')");
+
+        $this->connection->query(
+            "INSERT INTO persons (ja_kodas, ja_pavadinimas, form_kodas, stat_kodas) VALUES
+                (123456789, 'Individuali įmonė', 210, 0),
+                (222222222, 'Komanditinė ūkinė bendrija', 220, 0),
+                (333333333, 'UAB Testinė', 310, 0)"
+        );
+    }
+
+    protected function tearDown(): void
+    {
+        foreach (['persons', 'forms', 'individual', 'journal_publications'] as $table) {
+            $this->connection->query('DROP TABLE IF EXISTS ' . $table);
+        }
+
+        parent::tearDown();
+    }
+
+    public function testIndexPageIsParsedIntoPublications(): void
+    {
+        $html = '<table class="list w100p" cellspacing="0">'
+            . '<tr><th>Leidinio data</th><th>Leidinio numeris</th><th>&nbsp;</th></tr>'
+            . '<tr class=""><td class="w40p"> 2027-01-02 </td><td class="w40p"> 2027-002 </td>'
+            . '<td class="w20p"><a href="download.do?oid=353578" target="_blank">Atsisiųsti</a></td></tr>'
+            // A republished journal carries a note in the date cell.
+            . '<tr class="even"><td class="w40p"> 2018-06-21 <span class="color-red italic">(atnaujintas 2018-06-22 10:58)</span> </td>'
+            . '<td class="w40p"> 2018-172 </td>'
+            . '<td class="w20p"><a href="download.do?oid=141957" target="_blank">Atsisiųsti</a></td></tr>'
+            . '</table>';
+
+        $rows = (new JournalParser())->publicationIndex($html);
+
+        $this->assertSame([
+            ['oid' => 353578, 'published_on' => '2027-01-02', 'number' => '2027-002'],
+            ['oid' => 141957, 'published_on' => '2018-06-21', 'number' => '2018-172'],
+        ], $rows);
+    }
+
+    public function testIndexKeepsTheProcessedMarkWhenAPageIsAddedTwice(): void
+    {
+        $model = new JournalPublicationModel();
+        $model->ensureSchema();
+
+        $rows = [
+            ['oid' => '353578', 'published_on' => '2027-01-02', 'number' => '2027-002'],
+            ['oid' => '353478', 'published_on' => '2027-01-01', 'number' => '2027-001'],
+        ];
+
+        $this->assertSame(2, $model->addPublications($rows));
+        $model->markProcessed(353578, 'names: 3');
+
+        $this->assertSame(0, $model->addPublications($rows), 'the page was indexed already');
+
+        $counts = $model->counts();
+        $this->assertSame(2, $counts['total']);
+        $this->assertSame(1, $counts['pending']);
+
+        // Pending work is served the newest journal first.
+        $this->assertSame('353478', (string) $model->pending(10)[0]['oid']);
+    }
+
+    public function testNamesOfTheJournalAreStoredOnlyWhereThePersonHasNone(): void
+    {
+        $entities = [
+            // Individual enterprise without a name yet -> stored.
+            ['ja_kodas' => 123456789, 'ja_pavadinimas' => 'IĮ Edgaras Marazas', 'forma' => 'Individuali įmonė'],
+            // Partnership, also without a name -> stored.
+            ['ja_kodas' => 222222222, 'ja_pavadinimas' => 'netflow, TŪB', 'forma' => 'Komanditinė ūkinė bendrija'],
+            // A name that came from another source stays.
+            ['ja_kodas' => 333333333, 'ja_pavadinimas' => 'UAB Kita', 'forma' => 'Uždaroji akcinė bendrovė'],
+            // Only the legal form name in the entry -> not a name.
+            ['ja_kodas' => 123456789, 'ja_pavadinimas' => 'Individuali įmonė', 'forma' => 'Individuali įmonė'],
+        ];
+
+        // The partnership already has a name from the scraper.
+        $this->connection->query(
+            "INSERT INTO individual (ja_kodas, ja_pavadinimas, tikr_statusas, tikr_data)
+             VALUES (222222222, 'TŪB Tikroji', 'Success', '2026-12-31')"
+        );
+
+        $stored = (new IndividualModel())->storeJournalEntities($entities, [
+            'Individuali įmonė'        => 210,
+            'Komanditinė ūkinė bendrija' => 220,
+            'Uždaroji akcinė bendrovė' => 310,
+        ]);
+
+        $this->assertSame(1, $stored);
+        $this->assertSame('IĮ Edgaras Marazas', $this->storedName(123456789));
+        $this->assertSame('TŪB Tikroji', $this->storedName(222222222), 'an existing name is never overwritten');
+        $this->assertNull($this->storedName(333333333), 'a company name is not an individual enterprise name');
+    }
+
+    /**
+     * Name of the individual table row, or null when there is none.
+     */
+    private function storedName(int $personCode): ?string
+    {
+        $row = $this->connection
+            ->query('SELECT ja_pavadinimas FROM individual WHERE ja_kodas = ?', [$personCode])
+            ->getRowArray();
+
+        return $row['ja_pavadinimas'] ?? null;
+    }
+}

@@ -315,6 +315,8 @@ and mails the scraping report (`jar:scrape report sendemail`).
 | `php spark jar:scrape update` | Copies harvested names into the `persons` table |
 | `php spark jar:scrape export` | Writes `writable/individual.csv`, the file served by `/download-individual` |
 | `php spark jar:journal-names` | Stores the individual enterprise names the registry journal published (`jar:journal` runs it as well) |
+| `php spark jar:journal-index` | Builds the index of every journal the registry has published (since 2017) |
+| `php spark jar:journal-backfill` | Imports the names of individual enterprises from the next batch of old journals |
 | `php spark jar:proxies` | Lists the scraping proxies, their state and how they differ from `.env` |
 | `php spark jar:proxies sync` | Copies the `jar.scrapProxies.*` of `.env` into the `settings` table (a scrape run does this by itself) |
 | `php spark jar:send-emails` | Sends a batch of queued notifications |
@@ -399,6 +401,37 @@ those names in `individual` (as status `Success`) right after the journal
 entries are written, which takes the person out of the queue. A journal entry
 that carries only the legal form name is not a name and is ignored.
 `php spark jar:journal-names` runs the same harvest by hand.
+
+### The journal archive
+
+The registry has published one information journal per day since
+**January 2017** — over 3 600 of them. Every journal names the individual
+enterprises and partnerships it mentions, which is the same name the scraper
+would otherwise read from the registry preview page.
+
+`jar:journal-index` walks the registry's publication list (100 journals per
+page) and stores every publication — oid, date, number — in
+`journal_publications`. The first run indexes the whole archive, later runs stop
+at the first page that adds nothing.
+
+`jar:journal-backfill --limit 10` then works through the pending publications
+the **newest first**, one batch per run: it downloads the PDF, converts it with
+`pdftohtml` and stores the names of the persons that have none yet. The hourly
+dispatcher runs both at 3:00 (`jar:cron`), so ten journals per night — with the
+~37 individual enterprises a journal carries, the archive can take a large part
+of the scrape queue over.
+
+Only **names** are taken from an older journal. The rest of an entry (address,
+legal status, a change) describes the day of that journal and would overwrite
+newer data, so it is left alone; a name is written only where the person has no
+name from any other source. A journal the daily run already stored (its entries
+are in the `journal` table) is skipped, and a journal that cannot be read is
+marked with the reason instead of blocking the queue.
+
+```bash
+php spark jar:journal-index                      # index / refresh the archive
+php spark jar:journal-backfill --limit 10        # next ten journals, newest first
+```
 
 Install the schedule with `crontab -e`, see
 [crontab.example](./crontab.example):

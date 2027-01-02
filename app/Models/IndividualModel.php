@@ -251,10 +251,51 @@ class IndividualModel extends Model
     }
 
     /**
+     * Stores the names of individual enterprises that the entities of one
+     * parsed journal carry (JournalParser::parseRegistrations()).
+     *
+     * The open data has only the legal form name for those legal forms; the
+     * journal entry names the enterprise itself. Only names that are still
+     * missing are written, so an existing name (scraped or from the open data)
+     * is never overwritten.
+     *
+     * @param list<array<string, mixed>> $entities  parsed journal entries
+     * @param array<string, int>         $formCodes long form name => code
+     *
+     * @return int number of names stored
+     */
+    public function storeJournalEntities(array $entities, array $formCodes): int
+    {
+        $hidden = array_map('intval', $this->hiddenNameCodes());
+        $stored = 0;
+
+        foreach ($entities as $entity) {
+            $formName = (string) ($entity['forma'] ?? '');
+            $formCode = $formCodes[$formName] ?? null;
+            $name     = trim((string) ($entity['ja_pavadinimas'] ?? ''));
+
+            if ($formCode === null || ! in_array($formCode, $hidden, true)) {
+                continue;
+            }
+
+            // An entry that carries only the legal form name is not a name.
+            if ($name === '' || $name === $formName || $name === 'Individuali įmonė') {
+                continue;
+            }
+
+            if ($this->storeJournalName((int) $entity['ja_kodas'], $name)) {
+                $stored++;
+            }
+        }
+
+        return $stored;
+    }
+
+    /**
      * Stores one name that the registry journal published, unless the person
      * already has a name.
      */
-    private function storeJournalName(int $personCode, string $name): bool
+    public function storeJournalName(int $personCode, string $name): bool
     {
         $name = trim($name);
 

@@ -29,6 +29,7 @@ class JournalModel extends Model
             journal_no TEXT,
             created_at TEXT
         )');
+        $this->db->query('CREATE INDEX IF NOT EXISTS idx_journal_no ON journal(journal_no)');
     }
 
     /**
