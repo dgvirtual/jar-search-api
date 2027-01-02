@@ -119,6 +119,7 @@ class JarScrape extends BaseCommand
         $message = 'Viso individualių įmonių ir komanditinių ūkinių bendrijų nesutvarkytais pavadinimais: ' . $stats['targetRecords'] . "\r\n"
             . 'Gautų (sutvarkytų) pavadinimų iš viso: ' . $stats['totalRecords'] . "\r\n"
             . 'Gautų (sutvarkytų) pavadinimų šiandien: ' . $stats['recordsToday'] . "\r\n"
+            . 'Likviduotų, registro duomenų neturinčių (nekartojama): ' . $stats['liquidatedRecords'] . "\r\n"
             . "\n=======================\n\n"
             . (new RequestLog())->todayContents();
 

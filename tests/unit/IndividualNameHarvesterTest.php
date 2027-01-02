@@ -255,8 +255,119 @@ final class IndividualNameHarvesterTest extends CIUnitTestCase
         $this->assertFalse($this->isStopped('proxy_limited'));
     }
 
-    public function testAvailableProxiesPutTheLeastRecentlyUsedFirst(): void
+    public function testPersonsThatAreNotLiquidatedAreCheckedFirst(): void
     {
+        // The person of setUp() is active, this one is liquidated (deregistered).
+        $this->addPerson(122319891, 10, '1999-11-30');
+
+        $model  = new IndividualModel();
+        $target = $model->nextScrapeTarget();
+
+        $this->assertSame(121814754, (int) $target['ja_kodas']);
+        $this->assertFalse($target['liquidated']);
+
+        // Once the active person is done, the liquidated one is checked ...
+        $this->markResolved(121814754);
+
+        $target = $model->nextScrapeTarget();
+
+        $this->assertSame(122319891, (int) $target['ja_kodas']);
+        $this->assertTrue($target['liquidated']);
+    }
+
+    public function testLiquidatedPersonWithoutAPageIsNotCheckedAgain(): void
+    {
+        $this->addPerson(122319891, 10, '1999-11-30');
+        $this->connection->query(
+            "UPDATE persons SET stat_kodas = 10, isreg_data = '2001-02-02' WHERE ja_kodas = 121814754"
+        );
+        $this->addProxy('proxy_good', 'https://good.example/?url=');
+
+        $scraper = $this->fakeScraper([
+            'good.example' => $this->response(200, '<div class="klaida">Įrašų nerasta</div>'),
+        ]);
+
+        $outcome = $this->harvester($scraper)->scrapeOnce();
+
+        $this->assertSame('stored', $outcome['result']);
+        $this->assertSame(IndividualModel::STATUS_NOT_FOUND_LIQUIDATED, $outcome['status']);
+        $this->assertSame(
+            IndividualModel::STATUS_NOT_FOUND_LIQUIDATED,
+            $this->storedStatus(121814754)
+        );
+
+        // The person has been written off: the queue moved on to the next one,
+        // and the same person is not scraped again.
+        $this->assertSame(122319891, (int) (new IndividualModel())->nextScrapeTarget()['ja_kodas']);
+        $this->assertNull($this->storedName(121814754));
+    }
+
+    public function testActivePersonWithoutAPageStaysInTheQueue(): void
+    {
+        $this->addProxy('proxy_good', 'https://good.example/?url=');
+
+        $scraper = $this->fakeScraper([
+            'good.example' => $this->response(200, '<div class="klaida">Įrašų nerasta</div>'),
+        ]);
+
+        $outcome = $this->harvester($scraper)->scrapeOnce();
+
+        $this->assertSame('stored', $outcome['result']);
+        $this->assertSame(IndividualModel::STATUS_NOT_FOUND, $outcome['status']);
+
+        // An active person may get a registry page later, so it stays a target.
+        $this->assertSame(121814754, (int) (new IndividualModel())->nextScrapeTarget()['ja_kodas']);
+    }
+
+    public function testLiquidatedPersonWhoseNameIsFoundIsStoredAsUsual(): void
+    {
+        $this->connection->query(
+            "UPDATE persons SET stat_kodas = 10, isreg_data = '2001-02-02' WHERE ja_kodas = 121814754"
+        );
+        $this->addProxy('proxy_good', 'https://good.example/?url=');
+
+        $scraper = $this->fakeScraper([
+            'good.example' => $this->response(200, $this->registryPage('Testinė įmonė')),
+        ]);
+
+        $outcome = $this->harvester($scraper)->scrapeOnce();
+
+        $this->assertSame('Success', $outcome['status']);
+        $this->assertSame('Testinė įmonė', $this->storedName(121814754));
+    }
+
+    public function testMigrationMarksOnlyLiquidatedPersonsWithoutADataPage(): void
+    {
+        $this->addPerson(122319891, 10, '1999-11-30');
+        $this->addPerson(122319892, 10, '1999-11-30');
+        $this->addPerson(122319893, 0, null);
+
+        // The rows the migration is about: empty name, "Not found", liquidated.
+        $this->individualRow(122319891, null, IndividualModel::STATUS_NOT_FOUND, '2027-01-02');
+        $this->individualRow(122319892, null, IndividualModel::STATUS_NOT_FOUND, '2027-01-02');
+        // An active person must stay in the queue.
+        $this->individualRow(122319893, null, IndividualModel::STATUS_NOT_FOUND, '2027-01-02');
+        // A liquidated person that did get a name is untouched as well.
+        $this->connection->query(
+            "UPDATE individual SET ja_pavadinimas = 'Testinė įmonė', tikr_statusas = 'Success' WHERE ja_kodas = 122319892"
+        );
+
+        $model   = new IndividualModel();
+        $targets = $model->liquidatedNotFoundTargets();
+
+        $this->assertSame([122319891], array_map('intval', array_column($targets, 'ja_kodas')));
+
+        $this->assertSame(1, $model->markLiquidatedNotFoundTargets());
+        $this->assertSame(IndividualModel::STATUS_NOT_FOUND_LIQUIDATED, $this->storedStatus(122319891));
+        $this->assertSame('Success', $this->storedStatus(122319892));
+        $this->assertSame(IndividualModel::STATUS_NOT_FOUND, $this->storedStatus(122319893));
+
+        // Idempotent: nothing is left to mark.
+        $this->assertSame([], $model->liquidatedNotFoundTargets());
+        $this->assertSame(0, $model->markLiquidatedNotFoundTargets());
+    }
+
+    public function testAvailableProxiesPutTheLeastRecentlyUsedFirst(): void    {
         $this->addProxy('proxy_old', 'https://old.example/?url=', '2027-01-01 10:00:00');
         $this->addProxy('proxy_new', 'https://new.example/?url=', '2027-01-02 10:00:00');
 
@@ -294,6 +405,38 @@ final class IndividualNameHarvesterTest extends CIUnitTestCase
         if ($date !== null) {
             $this->connection->query('UPDATE settings SET date = ? WHERE name = ?', [$date, $name]);
         }
+    }
+
+    private function addPerson(int $personCode, int $statusCode, ?string $deregisteredOn): void
+    {
+        $this->connection->query(
+            'INSERT INTO persons (ja_kodas, ja_pavadinimas, adresas, ja_reg_data, form_kodas,
+                stat_kodas, isreg_data, ja_pavadinimas_lc, adresas_norm)
+             VALUES (?, \'Individuali įmonė\', \'Vilnius\', \'2020-01-01\', 210, ?, ?, \'individuali įmonė\', \' vilnius \')',
+            [$personCode, $statusCode, $deregisteredOn]
+        );
+    }
+
+    private function individualRow(int $personCode, ?string $name, string $status, string $date): void
+    {
+        $this->connection->query(
+            'INSERT INTO individual (ja_kodas, ja_pavadinimas, tikr_statusas, tikr_data) VALUES (?, ?, ?, ?)',
+            [$personCode, $name, $status, $date]
+        );
+    }
+
+    private function markResolved(int $personCode): void
+    {
+        $this->individualRow($personCode, 'Testinė įmonė', IndividualModel::STATUS_SUCCESS, '2027-01-02');
+    }
+
+    private function storedStatus(int $personCode): ?string
+    {
+        $row = $this->connection
+            ->query('SELECT tikr_statusas FROM individual WHERE ja_kodas = ?', [$personCode])
+            ->getRowArray();
+
+        return $row['tikr_statusas'] ?? null;
     }
 
     private function isStopped(string $name): bool

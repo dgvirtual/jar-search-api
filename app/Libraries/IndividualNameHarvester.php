@@ -97,12 +97,28 @@ class IndividualNameHarvester
 
             $result = $this->scraper->retrieveName($response['body'], $personCode, $genericNames);
 
-            if (in_array($result['status'], ['Success', 'Not found', 'Generic name'], true)) {
+            $status = $result['status'];
+
+            // A liquidated person has no registry preview page any more, so the
+            // "no data" answer is final for it: the row is marked and never
+            // picked up as a target again. Every other outcome (a name, a
+            // generic form name) is stored as the registry gave it.
+            if ($status === IndividualModel::STATUS_NOT_FOUND && $target['liquidated']) {
+                $status                          = IndividualModel::STATUS_NOT_FOUND_LIQUIDATED;
+                $result['data']['tikr_statusas'] = $status;
+            }
+
+            if (in_array($status, [
+                IndividualModel::STATUS_SUCCESS,
+                IndividualModel::STATUS_NOT_FOUND,
+                IndividualModel::STATUS_NOT_FOUND_LIQUIDATED,
+                'Generic name',
+            ], true)) {
                 $this->individuals->saveScrapeResult($result['data'], $target['tikr_data'] === null);
                 $this->settings->touchSetting($proxy['name']);
-                $messages[] = sprintf('Scrape result for %s: %s.', $personCode, $result['status']);
+                $messages[] = sprintf('Scrape result for %s: %s.', $personCode, $status);
 
-                return $this->outcome('stored', $personCode, $result['status'], $messages);
+                return $this->outcome('stored', $personCode, $status, $messages);
             }
 
             if ($result['status'] === 'Limit exceeded') {

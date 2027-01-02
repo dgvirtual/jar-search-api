@@ -307,6 +307,7 @@ All scheduled work is a spark command, so the whole schedule lives in code:
 | `php spark jar:send-emails` | Sends a batch of queued notifications |
 | `php spark jar:prune` | Deletes old journal and notification rows, runs `VACUUM` |
 | `php spark jar:backfill-search-columns` | One-off backfill of the folded search columns |
+| `php spark jar:mark-liquidated` | One-off: takes liquidated persons without a registry page out of the scrape queue |
 
 ### Scraping proxies
 
@@ -353,6 +354,23 @@ limit during the run, or after three attempts in a row in which no proxy
 returned a page (the registry is down or blocking us).
 `php spark jar:scrape-batch --max 10` caps the number of requests for a manual
 test run.
+
+### Which person is checked next
+
+The queue is the `persons` rows whose legal form hides the name (`210, 211,
+212, 220, 221, 222, 810, 811, 812`). The next target is the one that has waited
+longest (`tikr_data` ascending) with one exception: **liquidated** persons
+(`stat_kodas = 10` or a `isreg_data` date) are checked **after** the active
+ones, because the registry has usually removed their page already.
+
+When a liquidated person answers "no data" (`Įrašų nerasta`), the answer is
+final: the row is stored as `Not found (liquidated)` and never becomes a target
+again. The same page for an active person keeps the plain `Not found` status
+and stays in the queue — the registry may publish the person later.
+
+`php spark jar:mark-liquidated` lists the rows that were written before this
+rule existed (`ja_pavadinimas` empty, `tikr_statusas = 'Not found'`, person
+liquidated) and `--apply` marks them; the command is idempotent.
 
 Install the schedule with `crontab -e`, see
 [crontab.example](./crontab.example):
