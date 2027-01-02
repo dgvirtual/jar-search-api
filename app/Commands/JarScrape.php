@@ -70,7 +70,7 @@ class JarScrape extends BaseCommand
                 $message .= "Nereikia pilno atnaujinimo. Vykdymas nutraukiamas\n";
 
                 if ($sendMail) {
-                    service('jarMailer')->toAdmin('scrapit išvestis', $message);
+                    service('jarMailer')->toAdmin('Dienos santrauka', $message);
                 }
 
                 return EXIT_SUCCESS;
@@ -104,7 +104,7 @@ class JarScrape extends BaseCommand
         CLI::write($message);
 
         if ($sendMail) {
-            service('jarMailer')->toAdmin('scrapit išvestis', $message);
+            service('jarMailer')->toAdmin('Dienos santrauka', $message);
         }
 
         return EXIT_SUCCESS;
@@ -131,7 +131,7 @@ class JarScrape extends BaseCommand
 
         if ($sendMail) {
             // The mail is HTML: the list of searches travels as a table.
-            service('jarMailer')->toAdmin('scrapit išvestis', $summary . $log->todayTable());
+            service('jarMailer')->toAdmin('Dienos santrauka', $summary . $log->todayTable());
         }
 
         return EXIT_SUCCESS;

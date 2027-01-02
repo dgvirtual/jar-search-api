@@ -317,6 +317,8 @@ and mails the scraping report (`jar:scrape report sendemail`).
 | `php spark jar:journal-names` | Stores the individual enterprise names the registry journal published (`jar:journal` runs it as well) |
 | `php spark jar:journal-index` | Builds the index of every journal the registry has published (since 2017) |
 | `php spark jar:journal-backfill` | Imports the names of individual enterprises from the next batch of old journals |
+| `php spark jar:journal-export` | Writes the harvested names and the processed journals to CSV files |
+| `php spark jar:journal-import` | Applies a journal export from another installation |
 | `php spark jar:proxies` | Lists the scraping proxies, their state and how they differ from `.env` |
 | `php spark jar:proxies sync` | Copies the `jar.scrapProxies.*` of `.env` into the `settings` table (a scrape run does this by itself) |
 | `php spark jar:send-emails` | Sends a batch of queued notifications |
@@ -432,6 +434,32 @@ marked with the reason instead of blocking the queue.
 php spark jar:journal-index                      # index / refresh the archive
 php spark jar:journal-backfill --limit 10        # next ten journals, newest first
 ```
+
+#### Reading the archive in bulk elsewhere
+
+The registry is far more generous to another IP address, so the archive can be
+read on the development machine and carried to production as CSV. The machine
+that converts the PDFs needs `pdftohtml` (`sudo apt install poppler-utils`).
+
+```bash
+# on the development machine
+php spark jar:journal-index
+php spark jar:journal-backfill --limit 0         # everything pending, stops when the registry refuses
+php spark jar:journal-export                     # writable/journal-export/*.csv
+scp writable/journal-export/journal-*.csv dg@lapas.info:/tmp/journal-export/
+
+# on the server
+php spark jar:journal-import --dir /tmp/journal-export
+```
+
+`--limit 0` works through the whole pending queue and stops by itself when a
+download fails: that journal stays pending (a blocked download is not the same
+as an unreadable journal), so a later run picks it up. `jar:journal-export`
+writes `journal-names.csv` (every harvested name) and `journal-journals.csv`
+(the processed journals); `jar:journal-import` stores the names with the same
+rule as everything else — a person that already has one is left alone — and
+marks the journals as processed there too. Import the same files twice and
+nothing changes.
 
 Install the schedule with `crontab -e`, see
 [crontab.example](./crontab.example):

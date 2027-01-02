@@ -2,9 +2,11 @@
 
 namespace Tests\Unit;
 
+use App\Commands\JarJournalImport;
 use App\Libraries\JournalParser;
 use App\Models\IndividualModel;
 use App\Models\JournalPublicationModel;
+use CodeIgniter\CLI\Commands;
 use CodeIgniter\Test\CIUnitTestCase;
 
 /**
@@ -141,6 +143,48 @@ final class JournalPublicationTest extends CIUnitTestCase
         $this->assertSame('IĮ Edgaras Marazas', $this->storedName(123456789));
         $this->assertSame('TŪB Tikroji', $this->storedName(222222222), 'an existing name is never overwritten');
         $this->assertNull($this->storedName(333333333), 'a company name is not an individual enterprise name');
+    }
+
+    public function testExportedNamesAndJournalsCanBeImportedOnAnotherInstallation(): void
+    {
+        $dir = sys_get_temp_dir() . '/jar-journal-export-test-' . getmypid();
+        @mkdir($dir);
+
+        $publications = new JournalPublicationModel();
+        $publications->ensureSchema();
+        $publications->addPublications([
+            ['oid' => '353578', 'published_on' => '2027-01-02', 'number' => '2027-002'],
+            ['oid' => '353478', 'published_on' => '2027-01-01', 'number' => '2027-001'],
+        ]);
+        $publications->markProcessed(353578, '38 entries, 1 names');
+
+        $individuals = new IndividualModel();
+        $individuals->storeJournalName(123456789, 'IĮ Testinė');
+
+        $this->assertSame(1, $individuals->exportNamesToCsv($dir . '/journal-names.csv'));
+        $this->assertSame(1, $publications->exportProcessedToCsv($dir . '/journal-journals.csv'));
+
+        // The other installation knows nothing yet.
+        $this->connection->query('DELETE FROM individual');
+        $this->connection->query('DELETE FROM journal_publications');
+
+        $command = new JarJournalImport(service('logger'), new Commands());
+        $this->assertSame(EXIT_SUCCESS, $command->run(['dir' => $dir]));
+
+        $this->assertSame('IĮ Testinė', $this->storedName(123456789));
+
+        $counts = $publications->counts();
+        // Only the processed journals travel; the import adds the row it did
+        // not know yet and marks it.
+        $this->assertSame(1, $counts['total'], 'the processed journal came with the export');
+        $this->assertSame(1, $counts['processed']);
+
+        // Importing the same files again changes nothing.
+        $command->run(['dir' => $dir]);
+        $this->assertSame(1, $publications->counts()['processed']);
+
+        array_map('unlink', glob($dir . '/*') ?: []);
+        @rmdir($dir);
     }
 
     /**
