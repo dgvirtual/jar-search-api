@@ -90,7 +90,14 @@ class IndividualModel extends Model
     /**
      * Statistics shown by the scraper report.
      *
-     * @return array{targetRecords: int, totalRecords: int, recordsToday: int, docpageEmptyRecords: int}
+     * `targetRecords` is the queue: everyone whose name is still unresolved.
+     * `untriedRecords` is the part of that queue that has never been scraped
+     * (no row in `individual` yet). `docpageEmptyRecords` is outside the queue:
+     * liquidated persons with an empty document page, the ones that will never
+     * get a name, `docpageEmptyToday` those marked like that today.
+     * `totalRecords` / `recordsToday` count the harvested names.
+     *
+     * @return array{targetRecords: int, untriedRecords: int, docpageEmptyRecords: int, docpageEmptyToday: int, totalRecords: int, recordsToday: int}
      */
     public function counts(): array
     {
@@ -121,6 +128,15 @@ class IndividualModel extends Model
             $this->hiddenNameCodes()
         )->getRowArray();
 
+        $untried = $this->db->query(
+            'SELECT COUNT(*) AS count
+             FROM persons
+             LEFT JOIN individual ON individual.ja_kodas = persons.ja_kodas
+             WHERE persons.form_kodas IN (' . $this->hiddenNameCodesPlaceholders() . ')
+               AND individual.ja_kodas IS NULL',
+            $this->hiddenNameCodes()
+        )->getRowArray();
+
         $docpageEmpty = $this->db->query(
             'SELECT COUNT(*) AS count
              FROM individual
@@ -130,11 +146,23 @@ class IndividualModel extends Model
             [self::STATUS_DOCPAGE_EMPTY]
         )->getRowArray();
 
+        $docpageEmptyToday = $this->db->query(
+            'SELECT COUNT(*) AS count
+             FROM individual
+             JOIN persons ON persons.ja_kodas = individual.ja_kodas
+             WHERE individual.tikr_statusas = ?
+               AND individual.tikr_data = ?
+               AND ' . $this->liquidatedFlag(),
+            [self::STATUS_DOCPAGE_EMPTY, date('Y-m-d')]
+        )->getRowArray();
+
         return [
             'targetRecords'       => (int) ($targets['count'] ?? 0),
+            'untriedRecords'      => (int) ($untried['count'] ?? 0),
+            'docpageEmptyRecords' => (int) ($docpageEmpty['count'] ?? 0),
+            'docpageEmptyToday'   => (int) ($docpageEmptyToday['count'] ?? 0),
             'totalRecords'        => (int) ($total['count'] ?? 0),
             'recordsToday'        => (int) ($today['count'] ?? 0),
-            'docpageEmptyRecords' => (int) ($docpageEmpty['count'] ?? 0),
         ];
     }
 

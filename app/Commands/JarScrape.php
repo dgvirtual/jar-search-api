@@ -116,10 +116,13 @@ class JarScrape extends BaseCommand
     private function report(bool $sendMail): int
     {
         $stats   = (new IndividualModel())->counts();
-        $message = 'Viso individualių įmonių ir komanditinių ūkinių bendrijų nesutvarkytais pavadinimais: ' . $stats['targetRecords'] . "\r\n"
+        $message = "Individualių įmonių ir komanditinių ūkinių bendrijų pavadinimų rinkimo ataskaita:\r\n"
+            . 'Viso nesutvarkytais pavadinimais: ' . $stats['targetRecords'] . "\r\n"
+            . 'Viso tokių, kurių dar nebandyta tvarkyti: ' . $stats['untriedRecords'] . "\r\n"
+            . 'Viso tokių, kurių ir nepavyks sutvarkyti (likviduotos ir su tuščiais dok. puslapiais): ' . $stats['docpageEmptyRecords'] . "\r\n"
             . 'Gautų (sutvarkytų) pavadinimų iš viso: ' . $stats['totalRecords'] . "\r\n"
             . 'Gautų (sutvarkytų) pavadinimų šiandien: ' . $stats['recordsToday'] . "\r\n"
-            . 'Likviduotų su tuščiu dokumentų puslapiu (nekartojama): ' . $stats['docpageEmptyRecords'] . "\r\n"
+            . 'Pažymėtų nesutvarkomomis šiandien: ' . $stats['docpageEmptyToday'] . "\r\n"
             . "\n=======================\n\n"
             . (new RequestLog())->todayContents();
 

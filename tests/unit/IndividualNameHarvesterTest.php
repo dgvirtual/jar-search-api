@@ -371,6 +371,32 @@ final class IndividualNameHarvesterTest extends CIUnitTestCase
         $this->assertSame(122319893, (int) $model->nextScrapeTarget()['ja_kodas']);
     }
 
+    public function testReportCountersSplitTheQueueFromTheUnsolvableRows(): void
+    {
+        // The person of setUp() is active and has no individual row yet.
+        $this->addPerson(122319891, 10, '1999-11-30');
+        $this->addPerson(122319892, 0, null);
+        $this->addPerson(122319893, 0, null);
+
+        // Liquidated with an empty document page: never looked at again.
+        $this->individualRow(122319891, null, IndividualModel::STATUS_DOCPAGE_EMPTY, date('Y-m-d'));
+        // The same page for an active person keeps it in the queue.
+        $this->individualRow(122319892, null, IndividualModel::STATUS_DOCPAGE_EMPTY, date('Y-m-d'));
+        // A harvested name.
+        $this->individualRow(122319893, 'Testinė įmonė', IndividualModel::STATUS_SUCCESS, date('Y-m-d'));
+
+        $counts = (new IndividualModel())->counts();
+
+        // Queue: the never tried one plus the active empty-page one.
+        $this->assertSame(2, $counts['targetRecords']);
+        $this->assertSame(1, $counts['untriedRecords']);
+        // Outside the queue, and how many were marked like that today.
+        $this->assertSame(1, $counts['docpageEmptyRecords']);
+        $this->assertSame(1, $counts['docpageEmptyToday']);
+        $this->assertSame(1, $counts['totalRecords']);
+        $this->assertSame(1, $counts['recordsToday']);
+    }
+
     public function testAvailableProxiesPutTheLeastRecentlyUsedFirst(): void
     {
         $this->addProxy('proxy_old', 'https://old.example/?url=', '2027-01-01 10:00:00');
