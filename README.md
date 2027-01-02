@@ -295,6 +295,12 @@ Parameters (`ids`, `title`, `addr`, `form`, `status`, `reg_from`, `reg_to`,
 
 All scheduled work is a spark command, so the whole schedule lives in code:
 
+`php spark jar:cron` runs hourly and picks the jobs that are due. At 23:00 it
+copies the harvested names into `persons` (`jar:scrape update`), refreshes
+`writable/individual.csv` (`jar:scrape export` — the file behind
+`/download-individual`, exported once a day right after the nightly harvest)
+and mails the scraping report (`jar:scrape report sendemail`).
+
 | Command | What it does |
 | --------- | -------------- |
 | `php spark jar:cron` | Hourly dispatcher: runs the jobs that are due right now |
@@ -302,6 +308,7 @@ All scheduled work is a spark command, so the whole schedule lives in code:
 | `php spark jar:journal` | Parses the newest registry journal and notifies subscribers |
 | `php spark jar:scrape-batch` | Nightly harvest of individual enterprise names |
 | `php spark jar:scrape update` | Copies harvested names into the `persons` table |
+| `php spark jar:scrape export` | Writes `writable/individual.csv`, the file served by `/download-individual` |
 | `php spark jar:proxies` | Lists the scraping proxies, their state and how they differ from `.env` |
 | `php spark jar:proxies sync` | Copies the `jar.scrapProxies.*` of `.env` into the `settings` table (a scrape run does this by itself) |
 | `php spark jar:send-emails` | Sends a batch of queued notifications |

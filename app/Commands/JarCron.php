@@ -80,6 +80,9 @@ class JarCron extends BaseCommand
 
         if ($hour === 23) {
             $jobs[] = ['jar:scrape update', 'individual-update'];
+            // Refreshes writable/individual.csv, the file the public download
+            // endpoint serves, once a day after the nightly harvest.
+            $jobs[] = ['jar:scrape export', 'individual-export'];
             $jobs[] = ['jar:scrape report sendemail', 'daily-report'];
         }
 

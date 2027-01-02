@@ -259,17 +259,18 @@ class IndividualModel extends Model
     /**
      * Writes the table to a pipe separated CSV file for public download.
      *
+     * The file is written next to the target and renamed into place, so a
+     * download that happens during the export never sees a half-written file.
+     *
      * @return int number of exported rows
      */
     public function exportToCsv(string $path): int
     {
-        if (is_file($path)) {
-            unlink($path);
-        }
+        $temporary = $path . '.tmp';
 
-        $handle = fopen($path, 'w');
+        $handle = fopen($temporary, 'w');
         if ($handle === false) {
-            throw new \RuntimeException('Could not open the CSV file for writing: ' . $path);
+            throw new \RuntimeException('Could not open the CSV file for writing: ' . $temporary);
         }
 
         fputcsv($handle, ['ja_kodas', 'ja_pavadinimas', 'tikr_statusas', 'tikr_data'], '|');
@@ -285,6 +286,12 @@ class IndividualModel extends Model
         }
 
         fclose($handle);
+
+        if (! rename($temporary, $path)) {
+            @unlink($temporary);
+
+            throw new \RuntimeException('Could not replace the CSV file: ' . $path);
+        }
 
         return $rows;
     }
