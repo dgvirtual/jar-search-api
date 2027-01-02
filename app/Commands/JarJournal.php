@@ -6,6 +6,7 @@ use App\Libraries\JournalImporter;
 use App\Libraries\JournalParser;
 use App\Libraries\NotificationService;
 use App\Libraries\RequestLog;
+use App\Models\IndividualModel;
 use App\Models\JournalModel;
 use App\Models\SettingModel;
 use App\Models\SubscriptionModel;
@@ -61,6 +62,10 @@ class JarJournal extends BaseCommand
             if ($settings->getSetting('latest_journal') === (string) $oid) {
                 CLI::write('The same journal, no need to update.');
 
+                // The journal table may still hold names the harvest did not use
+                // yet (the first run after a scrape, or after a name was cleared).
+                $this->harvestIndividualNames($report);
+
                 return EXIT_SUCCESS;
             }
         }
@@ -108,6 +113,10 @@ class JarJournal extends BaseCommand
 
         $queued = $importer->saveNotifications($parser->parseAll($html), $notifications, $journalModel);
 
+        // 3. Names of individual enterprises: the journal prints the real name,
+        //    so those persons do not have to be scraped from the preview page.
+        $harvested = $this->harvestIndividualNames($report);
+
         $this->checkIntegrity();
 
         if ($report) {
@@ -118,6 +127,7 @@ class JarJournal extends BaseCommand
                 . 'Įregistruota:' . count($result['registered']) . "\r\n"
                 . 'Išregistruota:' . count($result['unregistered']) . "\r\n"
                 . 'Atnaujinta:' . count($result['updated']) . "\r\n"
+                . 'Individualių įmonių pavadinimų paimta iš žurnalo: ' . $harvested . "\r\n"
                 . "\n=======================\n\n"
                 . 'Viso laiškų prenumeratoriams parengta: ' . $queued . "\r\n"
                 . 'Prenumeratų skaičius: ' . $totals['subscriptions'] . "\r\n"
@@ -140,6 +150,23 @@ class JarJournal extends BaseCommand
         }
 
         return EXIT_SUCCESS;
+    }
+
+    /**
+     * Stores the names of individual enterprises that the journal published,
+     * for the persons that are still waiting for a name.
+     *
+     * @return int number of names stored
+     */
+    private function harvestIndividualNames(bool $report): int
+    {
+        $stored = (new IndividualModel())->harvestJournalNames();
+
+        if ($report) {
+            CLI::write('Individualių įmonių pavadinimai iš žurnalo: ' . $stored);
+        }
+
+        return $stored;
     }
 
     /**

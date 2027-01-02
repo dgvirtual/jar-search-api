@@ -61,6 +61,15 @@ final class IndividualNameHarvesterTest extends CIUnitTestCase
             tikr_statusas TEXT,
             tikr_data TEXT
         )');
+        $this->connection->query('CREATE TABLE journal (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ja_kodas INTEGER NOT NULL,
+            ja_pavadinimas TEXT NOT NULL,
+            content TEXT,
+            section TEXT,
+            journal_no TEXT,
+            created_at TEXT
+        )');
 
         $this->connection->query("INSERT INTO forms VALUES (210, 'Individuali įmonė', 'Individuali įmonė', 'Privatus')");
         $this->connection->query("INSERT INTO persons (ja_kodas, ja_pavadinimas, adresas, ja_reg_data, form_kodas,
@@ -72,7 +81,7 @@ final class IndividualNameHarvesterTest extends CIUnitTestCase
 
     protected function tearDown(): void
     {
-        foreach (['settings', 'persons', 'forms', 'individual'] as $table) {
+        foreach (['settings', 'persons', 'forms', 'individual', 'journal'] as $table) {
             $this->connection->query('DROP TABLE IF EXISTS ' . $table);
         }
 
@@ -387,6 +396,8 @@ final class IndividualNameHarvesterTest extends CIUnitTestCase
 
         $counts = (new IndividualModel())->counts();
 
+        // Everyone whose name is missing, including the unsolvable rows.
+        $this->assertSame(3, $counts['unresolvedRecords']);
         // Queue: the never tried one plus the active empty-page one.
         $this->assertSame(2, $counts['targetRecords']);
         $this->assertSame(1, $counts['untriedRecords']);
@@ -395,6 +406,44 @@ final class IndividualNameHarvesterTest extends CIUnitTestCase
         $this->assertSame(1, $counts['docpageEmptyToday']);
         $this->assertSame(1, $counts['totalRecords']);
         $this->assertSame(1, $counts['recordsToday']);
+    }
+
+    public function testNamesFromTheJournalResolveThePersonWithoutAScrape(): void
+    {
+        $this->addJournalEntry(121814754, 'IĮ Testinis');
+
+        $model = new IndividualModel();
+
+        $this->assertSame(1, $model->harvestJournalNames());
+        $this->assertSame('IĮ Testinis', $this->storedName(121814754));
+        $this->assertSame(IndividualModel::STATUS_SUCCESS, $this->storedStatus(121814754));
+
+        // The person left the scrape queue and a second run changes nothing.
+        $this->assertNull($model->nextScrapeTarget());
+        $this->assertSame(0, $model->harvestJournalNames());
+    }
+
+    public function testJournalEntryWithOnlyTheFormNameIsNotAName(): void
+    {
+        $this->addJournalEntry(121814754, 'Individuali įmonė');
+
+        $this->assertSame(0, (new IndividualModel())->harvestJournalNames());
+        $this->assertNull($this->storedStatus(121814754));
+    }
+
+    public function testTheJournalAlsoResolvesALiquidatedPersonWithAnEmptyDocumentPage(): void
+    {
+        $this->addPerson(122319891, 10, '1999-11-30');
+        $this->individualRow(122319891, null, IndividualModel::STATUS_DOCPAGE_EMPTY, '2027-01-02');
+        $this->markResolved(121814754);
+
+        $this->assertNull((new IndividualModel())->nextScrapeTarget(), 'the person is written off');
+
+        $this->addJournalEntry(122319891, 'IĮ Vėlyvasis');
+
+        $this->assertSame(1, (new IndividualModel())->harvestJournalNames());
+        $this->assertSame('IĮ Vėlyvasis', $this->storedName(122319891));
+        $this->assertSame(IndividualModel::STATUS_SUCCESS, $this->storedStatus(122319891));
     }
 
     public function testAvailableProxiesPutTheLeastRecentlyUsedFirst(): void
@@ -453,6 +502,15 @@ final class IndividualNameHarvesterTest extends CIUnitTestCase
         $this->connection->query(
             'INSERT INTO individual (ja_kodas, ja_pavadinimas, tikr_statusas, tikr_data) VALUES (?, ?, ?, ?)',
             [$personCode, $name, $status, $date]
+        );
+    }
+
+    private function addJournalEntry(int $personCode, string $name): void
+    {
+        $this->connection->query(
+            "INSERT INTO journal (ja_kodas, ja_pavadinimas, content, section, journal_no, created_at)
+             VALUES (?, ?, 'tekstas', '3.1 Įregistruoti juridiniai asmenys', '2027-001', '2027-01-02 09:00:00')",
+            [$personCode, $name]
         );
     }
 

@@ -90,14 +90,15 @@ class IndividualModel extends Model
     /**
      * Statistics shown by the scraper report.
      *
-     * `targetRecords` is the queue: everyone whose name is still unresolved.
-     * `untriedRecords` is the part of that queue that has never been scraped
-     * (no row in `individual` yet). `docpageEmptyRecords` is outside the queue:
-     * liquidated persons with an empty document page, the ones that will never
-     * get a name, `docpageEmptyToday` those marked like that today.
+     * `unresolvedRecords` is everyone whose name is still missing, including
+     * the rows that will never be solved. `targetRecords` is the part of it
+     * that is still worked on (the queue), `untriedRecords` the part of the
+     * queue that has never been scraped and `docpageEmptyRecords` the part
+     * that will never get a name: liquidated persons with an empty document
+     * page, `docpageEmptyToday` those marked like that today.
      * `totalRecords` / `recordsToday` count the harvested names.
      *
-     * @return array{targetRecords: int, untriedRecords: int, docpageEmptyRecords: int, docpageEmptyToday: int, totalRecords: int, recordsToday: int}
+     * @return array{unresolvedRecords: int, targetRecords: int, untriedRecords: int, docpageEmptyRecords: int, docpageEmptyToday: int, totalRecords: int, recordsToday: int}
      */
     public function counts(): array
     {
@@ -116,6 +117,21 @@ class IndividualModel extends Model
              LEFT JOIN forms ON forms.form_kodas = persons.form_kodas
              WHERE individual.tikr_data = ? AND " . self::UNRESOLVED,
             [date('Y-m-d')]
+        )->getRowArray();
+
+        $unresolved = $this->db->query(
+            'SELECT COUNT(*) AS count
+             FROM persons
+             LEFT JOIN individual ON individual.ja_kodas = persons.ja_kodas
+             LEFT JOIN forms ON forms.form_kodas = persons.form_kodas
+             WHERE persons.form_kodas IN (' . $this->hiddenNameCodesPlaceholders() . ')
+               AND (
+                   individual.ja_kodas IS NULL
+                   OR COALESCE(individual.tikr_statusas, \'\') != ' . $this->quote(self::STATUS_SUCCESS) . '
+                   OR TRIM(COALESCE(individual.ja_pavadinimas, \'\')) = \'\'
+                   OR TRIM(individual.ja_pavadinimas) = TRIM(forms.form_pav_ilgas)
+               )',
+            $this->hiddenNameCodes()
         )->getRowArray();
 
         $targets = $this->db->query(
@@ -157,6 +173,7 @@ class IndividualModel extends Model
         )->getRowArray();
 
         return [
+            'unresolvedRecords'   => (int) ($unresolved['count'] ?? 0),
             'targetRecords'       => (int) ($targets['count'] ?? 0),
             'untriedRecords'      => (int) ($untried['count'] ?? 0),
             'docpageEmptyRecords' => (int) ($docpageEmpty['count'] ?? 0),
@@ -186,6 +203,83 @@ class IndividualModel extends Model
             'UPDATE individual SET ja_pavadinimas = ?, tikr_statusas = ?, tikr_data = ? WHERE ja_kodas = ?',
             [$data['ja_pavadinimas'], $data['tikr_statusas'], date('Y-m-d'), $data['ja_kodas']]
         );
+    }
+
+    /**
+     * Stores the names of individual enterprises that the registry journal
+     * published for persons whose name is still missing.
+     *
+     * The open data carries only the legal form name for those legal forms, so
+     * the name is normally scraped from the registry preview page. The journal
+     * prints the real name, which saves the scrape and a proxy request. Names
+     * that are already stored are left alone.
+     *
+     * @return int number of names stored
+     */
+    public function harvestJournalNames(): int
+    {
+        $hiddenCodes = $this->hiddenNameCodesPlaceholders();
+
+        $rows = $this->db->query(
+            'SELECT journal.ja_kodas, journal.ja_pavadinimas
+             FROM journal
+             JOIN persons ON persons.ja_kodas = journal.ja_kodas
+             LEFT JOIN individual ON individual.ja_kodas = journal.ja_kodas
+             LEFT JOIN forms ON forms.form_kodas = persons.form_kodas
+             WHERE persons.form_kodas IN (' . $hiddenCodes . ')
+               AND (
+                   individual.ja_kodas IS NULL
+                   OR COALESCE(individual.tikr_statusas, \'\') != ' . $this->quote(self::STATUS_SUCCESS) . '
+                   OR TRIM(COALESCE(individual.ja_pavadinimas, \'\')) = \'\'
+                   OR TRIM(individual.ja_pavadinimas) = TRIM(COALESCE(forms.form_pav_ilgas, \'\'))
+               )
+               AND TRIM(journal.ja_pavadinimas) != \'\'
+               AND TRIM(journal.ja_pavadinimas) != TRIM(COALESCE(forms.form_pav_ilgas, \'\'))
+             GROUP BY journal.ja_kodas',
+            $this->hiddenNameCodes()
+        )->getResultArray();
+
+        $stored = 0;
+
+        foreach ($rows as $row) {
+            if ($this->storeJournalName((int) $row['ja_kodas'], (string) $row['ja_pavadinimas'])) {
+                $stored++;
+            }
+        }
+
+        return $stored;
+    }
+
+    /**
+     * Stores one name that the registry journal published, unless the person
+     * already has a name.
+     */
+    private function storeJournalName(int $personCode, string $name): bool
+    {
+        $name = trim($name);
+
+        if ($name === '') {
+            return false;
+        }
+
+        $row = $this->db->query(
+            'SELECT ja_pavadinimas, tikr_statusas FROM individual WHERE ja_kodas = ? LIMIT 1',
+            [$personCode]
+        )->getRowArray();
+
+        if ($row !== null
+            && $row['tikr_statusas'] === self::STATUS_SUCCESS
+            && trim((string) $row['ja_pavadinimas']) !== '') {
+            return false;
+        }
+
+        $this->saveScrapeResult([
+            'ja_kodas'       => $personCode,
+            'ja_pavadinimas' => $name,
+            'tikr_statusas'  => self::STATUS_SUCCESS,
+        ], $row === null);
+
+        return true;
     }
 
     /**
@@ -231,8 +325,7 @@ class IndividualModel extends Model
      * Copies harvested names into the persons table.
      *
      * @param bool $total when true every resolved name is copied, otherwise
-     *                    only the names harvested today
-     *
+     *                    only the names harvested today     *
      * @return int number of updated persons
      */
     public function updatePersons(bool $total = false): int

@@ -117,7 +117,7 @@ class JarScrape extends BaseCommand
     {
         $stats   = (new IndividualModel())->counts();
         $message = "Individualių įmonių ir komanditinių ūkinių bendrijų pavadinimų rinkimo ataskaita:\r\n"
-            . 'Viso nesutvarkytais pavadinimais: ' . $stats['targetRecords'] . "\r\n"
+            . 'Viso nesutvarkytais pavadinimais: ' . $stats['unresolvedRecords'] . "\r\n"
             . 'Viso tokių, kurių dar nebandyta tvarkyti: ' . $stats['untriedRecords'] . "\r\n"
             . 'Viso tokių, kurių ir nepavyks sutvarkyti (likviduotos ir su tuščiais dok. puslapiais): ' . $stats['docpageEmptyRecords'] . "\r\n"
             . 'Gautų (sutvarkytų) pavadinimų iš viso: ' . $stats['totalRecords'] . "\r\n"

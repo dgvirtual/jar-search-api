@@ -314,6 +314,7 @@ and mails the scraping report (`jar:scrape report sendemail`).
 | `php spark jar:scrape-batch` | Nightly harvest of individual enterprise names |
 | `php spark jar:scrape update` | Copies harvested names into the `persons` table |
 | `php spark jar:scrape export` | Writes `writable/individual.csv`, the file served by `/download-individual` |
+| `php spark jar:journal-names` | Stores the individual enterprise names the registry journal published (`jar:journal` runs it as well) |
 | `php spark jar:proxies` | Lists the scraping proxies, their state and how they differ from `.env` |
 | `php spark jar:proxies sync` | Copies the `jar.scrapProxies.*` of `.env` into the `settings` table (a scrape run does this by itself) |
 | `php spark jar:send-emails` | Sends a batch of queued notifications |
@@ -391,6 +392,13 @@ the statistics follow it. `php spark jar:migrate-docpage-empty` is the one-off
 rename of the rows that were stored with the older wordings (`Not found`,
 `Not found (liquidated)`); `--apply` writes it, without it the command only
 lists them.
+
+The registry journal prints the real name of an individual enterprise, so a
+person mentioned there does not have to be scraped at all: `jar:journal` stores
+those names in `individual` (as status `Success`) right after the journal
+entries are written, which takes the person out of the queue. A journal entry
+that carries only the legal form name is not a name and is ignored.
+`php spark jar:journal-names` runs the same harvest by hand.
 
 Install the schedule with `crontab -e`, see
 [crontab.example](./crontab.example):
