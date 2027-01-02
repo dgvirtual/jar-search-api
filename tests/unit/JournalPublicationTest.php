@@ -145,6 +145,31 @@ final class JournalPublicationTest extends CIUnitTestCase
         $this->assertNull($this->storedName(333333333), 'a company name is not an individual enterprise name');
     }
 
+    public function testRepublishedJournalHeadingsAreRecognised(): void
+    {
+        // The registry marks a republished journal with an italic note inside
+        // the bold heading; the 2024-07 journals look exactly like this.
+        $html = '<b>3.1 Įregistruoti juridiniai asmenys<i>&#160;(atnaujintas)</i></b><br/>'
+            . '<b>UAB "Esnavela"</b>, kodas&#160;<b>306950681</b><br/>'
+            . 'Teisinė forma: Uždaroji akcinė bendrovė. Teisinis statusas: Teisinis statusas neįregistruotas.<br/>'
+            . 'Įregistravimo data: 2024-07-19<br/>'
+            . '- - -<br/>'
+            . '<b>3.2 Išregistruoti juridiniai asmenys<i>&#160;(atnaujintas)</i></b><br/>'
+            . '<b>IĮ Testinė</b>, kodas&#160;<b>123456789</b><br/>'
+            . 'Teisinė forma: Individuali įmonė. Teisinis statusas: Išregistruotas.<br/>'
+            . 'Išregistravimo data: 2024-07-19<br/>'
+            . '- - -<br/>'
+            . '<h1>Document Outline</h1>';
+
+        $entities = (new JournalParser())->parseRegistrations($html);
+
+        $this->assertCount(2, $entities);
+        $this->assertSame('UAB "Esnavela"', $entities[0]['ja_pavadinimas']);
+        $this->assertSame(306950681, $entities[0]['ja_kodas']);
+        $this->assertSame('IĮ Testinė', $entities[1]['ja_pavadinimas']);
+        $this->assertSame(123456789, $entities[1]['ja_kodas']);
+    }
+
     public function testExportedNamesAndJournalsCanBeImportedOnAnotherInstallation(): void
     {
         $dir = sys_get_temp_dir() . '/jar-journal-export-test-' . getmypid();

@@ -181,6 +181,25 @@ class JournalPublicationModel extends Model
     }
 
     /**
+     * Puts the journals that could not be read back into the queue.
+     *
+     * A journal is marked `not readable` when its PDF arrived but could not be
+     * converted or parsed. A parser fix makes those worth another try.
+     *
+     * @return int number of journals re-queued
+     */
+    public function retryUnreadable(): int
+    {
+        $this->db->query(
+            "UPDATE journal_publications
+             SET processed_at = NULL, note = NULL
+             WHERE note = 'not readable'"
+        );
+
+        return $this->db->affectedRows();
+    }
+
+    /**
      * @return array{total: int, processed: int, pending: int}
      */
     public function counts(): array

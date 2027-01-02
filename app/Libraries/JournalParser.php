@@ -14,8 +14,18 @@ class JournalParser
 {
     /**
      * Splits a block into single journal entries.
+     *
+     * A republished journal marks its headings: the registry adds an
+     * `(atnaujintas)` note in italics inside the bold heading
+     * (`<b>3.1 Įregistruoti juridiniai asmenys<i>&#160;(atnaujintas)</i></b>`),
+     * so the markers are matched as patterns, not as literal strings.
      */
-    private const BLOCK_PATTERN = '/- - -<br\/>|<b>3\.2 Išregistruoti juridiniai asmenys<\/b><br\/>|<b>3\.3 Įregistruoti juridinių asmenų duomenų ar informacijos pakeitimai<\/b><br\/>/';
+    private const BLOCK_PATTERN = '/- - -<br\/>|<b>3\.2\s*Išregistruoti juridiniai asmenys\s*(?:<i>.*?<\/i>)?\s*<\/b>|<b>3\.3\s*Įregistruoti juridinių asmenų duomenų ar informacijos pakeitimai\s*(?:<i>.*?<\/i>)?\s*<\/b>/u';
+
+    /**
+     * Heading of the registration section, with or without the update note.
+     */
+    private const REGISTRATION_HEADING = '/<b>3\.1\s*Įregistruoti juridiniai asmenys\s*(?:<i>.*?<\/i>)?\s*<\/b>/u';
 
     /**
      * Parses the registration / deregistration parts of a journal.
@@ -24,17 +34,15 @@ class JournalParser
      */
     public function parseRegistrations(string $webpage): array
     {
-        $startMarker = '<b>3.1 Įregistruoti juridiniai asmenys</b>';
-        $endMarker   = '<h1>Document Outline</h1>';
+        $endMarker = '<h1>Document Outline</h1>';
+        $endPos    = strpos($webpage, $endMarker);
 
-        $startPos = strpos($webpage, $startMarker);
-        $endPos   = strpos($webpage, $endMarker);
-
-        if ($startPos === false || $endPos === false) {
+        if (preg_match(self::REGISTRATION_HEADING, $webpage, $matches, PREG_OFFSET_CAPTURE) !== 1 || $endPos === false) {
             throw new RuntimeException('Could not find the registration section in the journal HTML.');
         }
 
-        $html = substr($webpage, $startPos + strlen($startMarker), $endPos - $startPos - strlen($startMarker));
+        $startPos = $matches[0][1] + strlen($matches[0][0]);
+        $html     = substr($webpage, $startPos, $endPos - $startPos);
 
         $entities = [];
         foreach (preg_split(self::BLOCK_PATTERN, $html) as $block) {

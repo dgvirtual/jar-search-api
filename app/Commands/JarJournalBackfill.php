@@ -30,10 +30,11 @@ class JarJournalBackfill extends BaseCommand
     protected $group       = 'JAR';
     protected $name        = 'jar:journal-backfill';
     protected $description = 'Imports individual enterprise names from the older registry journals.';
-    protected $usage       = 'jar:journal-backfill [--limit N] [--oid N]';
+    protected $usage       = 'jar:journal-backfill [--limit N] [--oid N] [--retry-unreadable]';
     protected $options     = [
-        '--limit' => 'How many journals to process in this run (default 10, 0 = everything pending).',
-        '--oid'   => 'Process one specific journal, whatever its state in the index.',
+        '--limit'           => 'How many journals to process in this run (default 10, 0 = everything pending).',
+        '--oid'             => 'Process one specific journal, whatever its state in the index.',
+        '--retry-unreadable' => 'Put the journals marked "not readable" back into the queue first.',
     ];
 
     /**
@@ -79,6 +80,13 @@ class JarJournalBackfill extends BaseCommand
 
         if ($limit === 0) {
             $limit = PHP_INT_MAX;
+        }
+
+        if (array_key_exists('retry-unreadable', $params)
+            || in_array('--retry-unreadable', $params, true)
+            || in_array('retry-unreadable', $params, true)) {
+            $requeued = $publications->retryUnreadable();
+            CLI::write(sprintf('Re-queued %d journal(s) that could not be read earlier.', $requeued));
         }
 
         if ($publications->pending(1) === []) {
