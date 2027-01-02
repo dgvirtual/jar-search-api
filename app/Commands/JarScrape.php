@@ -115,21 +115,23 @@ class JarScrape extends BaseCommand
      */
     private function report(bool $sendMail): int
     {
-        $stats   = (new IndividualModel())->counts();
-        $message = "Individualių įmonių ir komanditinių ūkinių bendrijų pavadinimų rinkimo ataskaita:\r\n"
+        $stats = (new IndividualModel())->counts();
+        $log   = new RequestLog();
+
+        $summary = "Individualių įmonių ir komanditinių ūkinių bendrijų pavadinimų rinkimo ataskaita:\r\n"
             . 'Viso nesutvarkytais pavadinimais: ' . $stats['unresolvedRecords'] . "\r\n"
             . 'Viso tokių, kurių dar nebandyta tvarkyti: ' . $stats['untriedRecords'] . "\r\n"
             . 'Viso tokių, kurių ir nepavyks sutvarkyti (likviduotos ir su tuščiais dok. puslapiais): ' . $stats['docpageEmptyRecords'] . "\r\n"
             . 'Gautų (sutvarkytų) pavadinimų iš viso: ' . $stats['totalRecords'] . "\r\n"
             . 'Gautų (sutvarkytų) pavadinimų šiandien: ' . $stats['recordsToday'] . "\r\n"
             . 'Pažymėtų nesutvarkomomis šiandien: ' . $stats['docpageEmptyToday'] . "\r\n"
-            . "\n=======================\n\n"
-            . (new RequestLog())->todayContents();
+            . "\n=======================\n\n";
 
-        CLI::write($message);
+        CLI::write($summary . $log->todayContents());
 
         if ($sendMail) {
-            service('jarMailer')->toAdmin('scrapit išvestis', $message);
+            // The mail is HTML: the list of searches travels as a table.
+            service('jarMailer')->toAdmin('scrapit išvestis', $summary . $log->todayTable());
         }
 
         return EXIT_SUCCESS;
