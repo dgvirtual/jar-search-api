@@ -26,15 +26,17 @@ class JarMarkLiquidated extends BaseCommand
     protected $group       = 'JAR';
     protected $name        = 'jar:mark-liquidated';
     protected $description = 'Lists the liquidated persons without a registry page and takes them out of the scrape queue.';
-    protected $usage       = 'jar:mark-liquidated [--apply]';
+    protected $usage       = 'jar:mark-liquidated [--apply] [--quiet]';
     protected $options     = [
         '--apply' => 'Write the new status. Without it the rows are only listed.',
+        '--quiet' => 'Print only the summary line instead of the list of persons.',
     ];
 
     public function run(array $params)
     {
         $model   = new IndividualModel();
         $apply   = array_key_exists('apply', $params) || in_array('--apply', $params, true);
+        $quiet   = array_key_exists('quiet', $params) || in_array('--quiet', $params, true);
         $targets = $model->liquidatedNotFoundTargets();
 
         if ($targets === []) {
@@ -48,12 +50,14 @@ class JarMarkLiquidated extends BaseCommand
             count($targets)
         ), 'yellow');
 
-        $lines = [];
-        foreach ($targets as $row) {
-            $lines[] = sprintf('  %s  %s  %s', $row['ja_kodas'], $row['tikr_statusas'], $row['tikr_data'] ?? '-');
-        }
+        if (! $quiet) {
+            $lines = [];
+            foreach ($targets as $row) {
+                $lines[] = sprintf('  %s  %s  %s', $row['ja_kodas'], $row['tikr_statusas'], $row['tikr_data'] ?? '-');
+            }
 
-        CLI::write(implode("\n", $lines));
+            CLI::write(implode("\n", $lines));
+        }
 
         if (! $apply) {
             CLI::write('Dry run. Re-run with --apply to mark them as "' . IndividualModel::STATUS_NOT_FOUND_LIQUIDATED . '".');

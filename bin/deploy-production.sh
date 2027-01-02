@@ -59,6 +59,15 @@ composer install --no-dev --optimize-autoloader --no-interaction --no-progress -
 say "Preparing writable/"
 mkdir -p writable/cache writable/logs writable/session writable/uploads writable/debugbar
 
+# Database upgrades, run on every deploy so that no migration has to be applied
+# by hand: both commands are idempotent and do nothing on an up-to-date
+# database. jar:backfill-search-columns adds and fills the folded search
+# columns, jar:mark-liquidated takes the liquidated persons that have no
+# registry page out of the scrape queue.
+say "Running the database migrations"
+php spark jar:backfill-search-columns
+php spark jar:mark-liquidated --apply --quiet
+
 # The database of an existing installation is upgraded by the application
 # itself (the schema is created by `php spark jar:init` on a fresh host only),
 # so the deploy just proves that the new code can read it.

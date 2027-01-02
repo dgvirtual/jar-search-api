@@ -219,6 +219,11 @@ plain `git push origin production` or the “Run workflow” button does the sam
 2. It then runs `sh bin/deploy-production.sh --no-git`, which
    - installs the runtime dependencies — `composer install --no-dev
      --optimize-autoloader`,
+   - creates the missing `writable/` subdirectories,
+   - runs the database migrations: `php spark jar:backfill-search-columns` and
+     `php spark jar:mark-liquidated --apply --quiet`. Both are idempotent — on
+     an up-to-date database they print one line and change nothing — so no
+     migration ever has to be applied by hand after a deploy,
    - runs `php spark jar:proxies` (read-only: proves the new code can read
      `.env` and the database),
    - clears the application cache and makes `writable/` group-writable for
