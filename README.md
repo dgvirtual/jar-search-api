@@ -221,9 +221,9 @@ plain `git push origin production` or the “Run workflow” button does the sam
      --optimize-autoloader`,
    - creates the missing `writable/` subdirectories,
    - runs the database migrations: `php spark jar:backfill-search-columns` and
-     `php spark jar:mark-liquidated --apply --quiet`. Both are idempotent — on
-     an up-to-date database they print one line and change nothing — so no
-     migration ever has to be applied by hand after a deploy,
+     `php spark jar:migrate-docpage-empty --apply --quiet`. Both are idempotent
+     — on an up-to-date database they print one line and change nothing — so
+     no migration ever has to be applied by hand after a deploy,
    - runs `php spark jar:proxies` (read-only: proves the new code can read
      `.env` and the database),
    - clears the application cache and makes `writable/` group-writable for
@@ -319,7 +319,7 @@ and mails the scraping report (`jar:scrape report sendemail`).
 | `php spark jar:send-emails` | Sends a batch of queued notifications |
 | `php spark jar:prune` | Deletes old journal and notification rows, runs `VACUUM` |
 | `php spark jar:backfill-search-columns` | One-off backfill of the folded search columns |
-| `php spark jar:mark-liquidated` | One-off: takes liquidated persons without a registry page out of the scrape queue |
+| `php spark jar:migrate-docpage-empty` | One-off: renames the old “Not found” statuses to `docpage empty` |
 
 ### Scraping proxies
 
@@ -373,16 +373,24 @@ The queue is the `persons` rows whose legal form hides the name (`210, 211,
 212, 220, 221, 222, 810, 811, 812`). The next target is the one that has waited
 longest (`tikr_data` ascending) with one exception: **liquidated** persons
 (`stat_kodas = 10` or a `isreg_data` date) are checked **after** the active
-ones, because the registry has usually removed their page already.
+ones, because the registry usually has no documents for them.
 
-When a liquidated person answers "no data" (`Įrašų nerasta`), the answer is
-final: the row is stored as `Not found (liquidated)` and never becomes a target
-again. The same page for an active person keeps the plain `Not found` status
-and stays in the queue — the registry may publish the person later.
+An empty document page is stored as the status `docpage empty` (`Įrašų
+nerasta`). That is only an **observation** — the page can be empty because the
+person was liquidated long before the registry started keeping its documents,
+or simply because the registry has none for it. Whether the row is checked
+again depends on the person, not on the status:
 
-`php spark jar:mark-liquidated` lists the rows that were written before this
-rule existed (`ja_pavadinimas` empty, `tikr_statusas = 'Not found'`, person
-liquidated) and `--apply` marks them; the command is idempotent.
+- **liquidated + `docpage empty`** — the registry will never add a document, so
+  the row is left out of the queue for good;
+- **active + `docpage empty`** — the row stays in the queue; the registry may
+  publish something later.
+
+That rule lives in `IndividualModel::targetCondition()`, so both the queue and
+the statistics follow it. `php spark jar:migrate-docpage-empty` is the one-off
+rename of the rows that were stored with the older wordings (`Not found`,
+`Not found (liquidated)`); `--apply` writes it, without it the command only
+lists them.
 
 Install the schedule with `crontab -e`, see
 [crontab.example](./crontab.example):

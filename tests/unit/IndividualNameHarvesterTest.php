@@ -275,7 +275,7 @@ final class IndividualNameHarvesterTest extends CIUnitTestCase
         $this->assertTrue($target['liquidated']);
     }
 
-    public function testLiquidatedPersonWithoutAPageIsNotCheckedAgain(): void
+    public function testLiquidatedPersonWithAnEmptyDocumentPageIsNotCheckedAgain(): void
     {
         $this->addPerson(122319891, 10, '1999-11-30');
         $this->connection->query(
@@ -290,19 +290,17 @@ final class IndividualNameHarvesterTest extends CIUnitTestCase
         $outcome = $this->harvester($scraper)->scrapeOnce();
 
         $this->assertSame('stored', $outcome['result']);
-        $this->assertSame(IndividualModel::STATUS_NOT_FOUND_LIQUIDATED, $outcome['status']);
-        $this->assertSame(
-            IndividualModel::STATUS_NOT_FOUND_LIQUIDATED,
-            $this->storedStatus(121814754)
-        );
-
-        // The person has been written off: the queue moved on to the next one,
-        // and the same person is not scraped again.
-        $this->assertSame(122319891, (int) (new IndividualModel())->nextScrapeTarget()['ja_kodas']);
+        // The status is the observation only — the empty document page.
+        $this->assertSame(IndividualModel::STATUS_DOCPAGE_EMPTY, $outcome['status']);
+        $this->assertSame(IndividualModel::STATUS_DOCPAGE_EMPTY, $this->storedStatus(121814754));
         $this->assertNull($this->storedName(121814754));
+
+        // Because the person is liquidated, that answer is final: the queue
+        // moved on to the other person and 121814754 is not scraped again.
+        $this->assertSame(122319891, (int) (new IndividualModel())->nextScrapeTarget()['ja_kodas']);
     }
 
-    public function testActivePersonWithoutAPageStaysInTheQueue(): void
+    public function testActivePersonWithAnEmptyDocumentPageStaysInTheQueue(): void
     {
         $this->addProxy('proxy_good', 'https://good.example/?url=');
 
@@ -313,9 +311,10 @@ final class IndividualNameHarvesterTest extends CIUnitTestCase
         $outcome = $this->harvester($scraper)->scrapeOnce();
 
         $this->assertSame('stored', $outcome['result']);
-        $this->assertSame(IndividualModel::STATUS_NOT_FOUND, $outcome['status']);
+        $this->assertSame(IndividualModel::STATUS_DOCPAGE_EMPTY, $outcome['status']);
 
-        // An active person may get a registry page later, so it stays a target.
+        // The same empty page of an active person is not final: it stays a
+        // target, the registry may still publish documents for it.
         $this->assertSame(121814754, (int) (new IndividualModel())->nextScrapeTarget()['ja_kodas']);
     }
 
@@ -336,38 +335,44 @@ final class IndividualNameHarvesterTest extends CIUnitTestCase
         $this->assertSame('Testinė įmonė', $this->storedName(121814754));
     }
 
-    public function testMigrationMarksOnlyLiquidatedPersonsWithoutADataPage(): void
+    public function testMigrationRenamesTheOldEmptyPageStatuses(): void
     {
         $this->addPerson(122319891, 10, '1999-11-30');
         $this->addPerson(122319892, 10, '1999-11-30');
         $this->addPerson(122319893, 0, null);
 
-        // The rows the migration is about: empty name, "Not found", liquidated.
-        $this->individualRow(122319891, null, IndividualModel::STATUS_NOT_FOUND, '2027-01-02');
-        $this->individualRow(122319892, null, IndividualModel::STATUS_NOT_FOUND, '2027-01-02');
-        // An active person must stay in the queue.
-        $this->individualRow(122319893, null, IndividualModel::STATUS_NOT_FOUND, '2027-01-02');
-        // A liquidated person that did get a name is untouched as well.
-        $this->connection->query(
-            "UPDATE individual SET ja_pavadinimas = 'Testinė įmonė', tikr_statusas = 'Success' WHERE ja_kodas = 122319892"
-        );
+        // Rows stored with the older wordings, as they are in the database.
+        $this->individualRow(122319891, null, 'Not found', '2027-01-02');
+        $this->individualRow(122319892, null, 'Not found (liquidated)', '2027-01-02');
+        $this->individualRow(122319893, null, 'Not found', '2027-01-02');
 
         $model   = new IndividualModel();
-        $targets = $model->liquidatedNotFoundTargets();
+        $targets = $model->legacyEmptyStatusRows();
 
-        $this->assertSame([122319891], array_map('intval', array_column($targets, 'ja_kodas')));
+        $this->assertSame(
+            [122319891, 122319892, 122319893],
+            array_map('intval', array_column($targets, 'ja_kodas'))
+        );
 
-        $this->assertSame(1, $model->markLiquidatedNotFoundTargets());
-        $this->assertSame(IndividualModel::STATUS_NOT_FOUND_LIQUIDATED, $this->storedStatus(122319891));
-        $this->assertSame('Success', $this->storedStatus(122319892));
-        $this->assertSame(IndividualModel::STATUS_NOT_FOUND, $this->storedStatus(122319893));
+        $this->assertSame(3, $model->migrateLegacyEmptyStatuses());
 
-        // Idempotent: nothing is left to mark.
-        $this->assertSame([], $model->liquidatedNotFoundTargets());
-        $this->assertSame(0, $model->markLiquidatedNotFoundTargets());
+        foreach ([122319891, 122319892, 122319893] as $personCode) {
+            $this->assertSame(IndividualModel::STATUS_DOCPAGE_EMPTY, $this->storedStatus($personCode));
+        }
+
+        // Idempotent: nothing is left to rename.
+        $this->assertSame([], $model->legacyEmptyStatusRows());
+        $this->assertSame(0, $model->migrateLegacyEmptyStatuses());
+
+        // The rename does not decide anything by itself: the rule in the target
+        // condition takes the liquidated persons out of the queue and keeps the
+        // active one.
+        $this->markResolved(121814754);
+        $this->assertSame(122319893, (int) $model->nextScrapeTarget()['ja_kodas']);
     }
 
-    public function testAvailableProxiesPutTheLeastRecentlyUsedFirst(): void    {
+    public function testAvailableProxiesPutTheLeastRecentlyUsedFirst(): void
+    {
         $this->addProxy('proxy_old', 'https://old.example/?url=', '2027-01-01 10:00:00');
         $this->addProxy('proxy_new', 'https://new.example/?url=', '2027-01-02 10:00:00');
 

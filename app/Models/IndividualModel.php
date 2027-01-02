@@ -19,16 +19,22 @@ class IndividualModel extends Model
     public const STATUS_SUCCESS = 'Success';
 
     /**
-     * The registry page of the person had no data.
+     * The registry document list of the person is empty ("Įrašų nerasta").
+     *
+     * That is only an observation: the page can be empty for many reasons —
+     * the person may have been liquidated long before the registry started
+     * keeping its documents, or the registry simply has no documents for it.
+     * Whether the answer is final depends on the person: a liquidated person
+     * with an empty document page will never get a new document, so it is not
+     * asked again (see targetCondition()).
      */
-    public const STATUS_NOT_FOUND = 'Not found';
+    public const STATUS_DOCPAGE_EMPTY = 'docpage empty';
 
     /**
-     * The person is liquidated (deregistered) and its registry page had no
-     * data. The registry publishes no page for a liquidated person at all, so
-     * the answer is final: the row is never scraped again.
+     * Statuses that meant the same as STATUS_DOCPAGE_EMPTY before the wording
+     * settled; `jar:migrate-docpage-empty` renames them.
      */
-    public const STATUS_NOT_FOUND_LIQUIDATED = 'Not found (liquidated)';
+    public const LEGACY_EMPTY_STATUSES = ['Not found', 'Not found (liquidated)'];
 
     /**
      * SQL condition for rows that still need a usable name.
@@ -50,9 +56,8 @@ class IndividualModel extends Model
      * The person whose name should be scraped next (oldest attempt first).
      *
      * Persons that are not liquidated are checked before the liquidated ones:
-     * the queue is long and a liquidated person most likely has no registry
-     * page any more. Liquidated persons stay in the queue until they are
-     * checked once, which marks them as `Not found (liquidated)`.
+     * the queue is long and the registry has usually no documents for a
+     * person that was liquidated long ago.
      *
      * @return array<string, mixed>|null the row plus a `liquidated` flag
      */
@@ -70,7 +75,7 @@ class IndividualModel extends Model
                AND ' . $this->targetCondition() . '
              ORDER BY liquidated ASC, tikr_data ASC
              LIMIT 1',
-            array_merge([$this->deregisteredStatusCode()], $this->hiddenNameCodes())
+            $this->hiddenNameCodes()
         )->getRowArray();
 
         if ($row === null) {
@@ -85,7 +90,7 @@ class IndividualModel extends Model
     /**
      * Statistics shown by the scraper report.
      *
-     * @return array{targetRecords: int, totalRecords: int, recordsToday: int, liquidatedRecords: int}
+     * @return array{targetRecords: int, totalRecords: int, recordsToday: int, docpageEmptyRecords: int}
      */
     public function counts(): array
     {
@@ -116,16 +121,20 @@ class IndividualModel extends Model
             $this->hiddenNameCodes()
         )->getRowArray();
 
-        $liquidated = $this->db->query(
-            'SELECT COUNT(*) AS count FROM individual WHERE tikr_statusas = ?',
-            [self::STATUS_NOT_FOUND_LIQUIDATED]
+        $docpageEmpty = $this->db->query(
+            'SELECT COUNT(*) AS count
+             FROM individual
+             JOIN persons ON persons.ja_kodas = individual.ja_kodas
+             WHERE individual.tikr_statusas = ?
+               AND ' . $this->liquidatedFlag(),
+            [self::STATUS_DOCPAGE_EMPTY]
         )->getRowArray();
 
         return [
-            'targetRecords'     => (int) ($targets['count'] ?? 0),
-            'totalRecords'      => (int) ($total['count'] ?? 0),
-            'recordsToday'      => (int) ($today['count'] ?? 0),
-            'liquidatedRecords' => (int) ($liquidated['count'] ?? 0),
+            'targetRecords'       => (int) ($targets['count'] ?? 0),
+            'totalRecords'        => (int) ($total['count'] ?? 0),
+            'recordsToday'        => (int) ($today['count'] ?? 0),
+            'docpageEmptyRecords' => (int) ($docpageEmpty['count'] ?? 0),
         ];
     }
 
@@ -152,47 +161,39 @@ class IndividualModel extends Model
     }
 
     /**
-     * Liquidated persons whose registry page answered "no data".
+     * Rows that still carry one of the LEGACY_EMPTY_STATUSES wordings.
      *
-     * Rows written before the harvester learned to write off liquidated
-     * persons look like `122319891 | NULL | Not found | 2027-01-02`: the name
-     * is empty and the page had no data. The registry publishes no page for a
-     * liquidated person at all, so checking such a person again can only end
-     * with the same answer.
+     * They say the same thing as STATUS_DOCPAGE_EMPTY: the registry document
+     * list of the person was empty, for example
+     * `122319891 | NULL | Not found | 2027-01-02`. Whether such a row is
+     * checked again is decided by targetCondition() (liquidated persons with
+     * an empty document page are not), so the rename only settles the wording.
      *
-     * @return list<array{ja_kodas: int|string, tikr_statusas: string, tikr_data: ?string}>
+     * @return list<array{ja_kodas: int|string, ja_pavadinimas: ?string, tikr_statusas: string, tikr_data: ?string}>
      */
-    public function liquidatedNotFoundTargets(): array
+    public function legacyEmptyStatusRows(): array
     {
         return $this->db->query(
-            'SELECT individual.ja_kodas, individual.tikr_statusas, individual.tikr_data
+            'SELECT ja_kodas, ja_pavadinimas, tikr_statusas, tikr_data
              FROM individual
-             JOIN persons ON persons.ja_kodas = individual.ja_kodas
-             WHERE individual.tikr_statusas = ?
-               AND TRIM(COALESCE(individual.ja_pavadinimas, \'\')) = \'\'
-               AND ' . $this->liquidatedFlag() . '
-             ORDER BY individual.ja_kodas',
-            [self::STATUS_NOT_FOUND, $this->deregisteredStatusCode()]
+             WHERE tikr_statusas IN (' . $this->placeholders(self::LEGACY_EMPTY_STATUSES) . ')
+             ORDER BY ja_kodas',
+            self::LEGACY_EMPTY_STATUSES
         )->getResultArray();
     }
 
     /**
-     * Marks the rows of liquidatedNotFoundTargets() as `Not found (liquidated)`
-     * so that the harvester does not pick them up again.
+     * Renames the rows of legacyEmptyStatusRows() to `docpage empty`.
      *
-     * @return int number of rows marked
+     * @return int number of renamed rows
      */
-    public function markLiquidatedNotFoundTargets(): int
+    public function migrateLegacyEmptyStatuses(): int
     {
         $this->db->query(
             'UPDATE individual
              SET tikr_statusas = ?
-             WHERE tikr_statusas = ?
-               AND TRIM(COALESCE(ja_pavadinimas, \'\')) = \'\'
-               AND ja_kodas IN (
-                   SELECT persons.ja_kodas FROM persons WHERE ' . $this->liquidatedFlag() . '
-               )',
-            [self::STATUS_NOT_FOUND_LIQUIDATED, self::STATUS_NOT_FOUND, $this->deregisteredStatusCode()]
+             WHERE tikr_statusas IN (' . $this->placeholders(self::LEGACY_EMPTY_STATUSES) . ')',
+            array_merge([self::STATUS_DOCPAGE_EMPTY], self::LEGACY_EMPTY_STATUSES)
         );
 
         return $this->db->affectedRows();
@@ -316,32 +317,48 @@ class IndividualModel extends Model
 
     /**
      * SQL expression that is 1 when the person is liquidated (deregistered)
-     * and 0 otherwise. Takes the deregistered status code as its only bind.
+     * and 0 otherwise. The status code is an integer from the configuration,
+     * so it is inlined instead of bound: the expression is used in several
+     * places of the same query and the bind order would become fragile.
      */
     private function liquidatedFlag(): string
     {
-        return 'CASE WHEN COALESCE(persons.stat_kodas, 0) = ? OR persons.isreg_data IS NOT NULL THEN 1 ELSE 0 END';
+        return 'CASE WHEN COALESCE(persons.stat_kodas, 0) = ' . $this->deregisteredStatusCode()
+            . ' OR persons.isreg_data IS NOT NULL THEN 1 ELSE 0 END';
     }
 
     /**
      * SQL condition for a person that still waits for a usable name.
      *
-     * A liquidated person whose page had no data is left out: the registry has
-     * no page for it any more and the answer will not change.
+     * A liquidated person whose document page is empty is left out: the
+     * registry will never add a document for it, so asking again cannot
+     * change the answer. The same empty page of an active person keeps it in
+     * the queue — the registry may still publish something there.
      */
     private function targetCondition(): string
     {
         return '(
                     individual.ja_kodas IS NULL
-                    OR COALESCE(individual.tikr_statusas, \'\') != \'Success\'
+                    OR COALESCE(individual.tikr_statusas, \'\') != ' . $this->quote(self::STATUS_SUCCESS) . '
                     OR TRIM(COALESCE(individual.ja_pavadinimas, \'\')) = \'\'
                     OR TRIM(individual.ja_pavadinimas) = TRIM(forms.form_pav_ilgas)
                 )
-                AND COALESCE(individual.tikr_statusas, \'\') != ' . $this->quote(self::STATUS_NOT_FOUND_LIQUIDATED);
+                AND NOT (
+                    COALESCE(individual.tikr_statusas, \'\') = ' . $this->quote(self::STATUS_DOCPAGE_EMPTY) . '
+                    AND ' . $this->liquidatedFlag() . ' = 1
+                )';
     }
 
     private function quote(string $value): string
     {
         return "'" . str_replace("'", "''", $value) . "'";
+    }
+
+    /**
+     * @param list<string> $values
+     */
+    private function placeholders(array $values): string
+    {
+        return implode(',', array_fill(0, max(1, count($values)), '?'));
     }
 }

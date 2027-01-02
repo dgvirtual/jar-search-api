@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Libraries\LegalPersonScraper;
+use App\Models\IndividualModel;
 use CodeIgniter\Test\CIUnitTestCase;
 
 /**
@@ -53,14 +54,14 @@ final class LegalPersonScraperTest extends CIUnitTestCase
         $this->assertSame('Generic name', $result['status']);
     }
 
-    public function testBothNotFoundWordingsAreRecognised(): void
+    public function testBothEmptyDocumentPageWordingsAreRecognised(): void
     {
         $old = $this->scraper->retrieveName('Rezultatų nerasta', 111485050);
-        $this->assertSame('Not found', $old['status']);
+        $this->assertSame(IndividualModel::STATUS_DOCPAGE_EMPTY, $old['status']);
         $this->assertNull($old['data']['ja_pavadinimas']);
 
         $new = $this->scraper->retrieveName('<div class="klaida">Įrašų nerasta</div>', 121192747);
-        $this->assertSame('Not found', $new['status']);
+        $this->assertSame(IndividualModel::STATUS_DOCPAGE_EMPTY, $new['status']);
     }
 
     public function testDailyLimitPageIsReported(): void

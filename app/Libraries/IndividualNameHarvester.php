@@ -97,21 +97,16 @@ class IndividualNameHarvester
 
             $result = $this->scraper->retrieveName($response['body'], $personCode, $genericNames);
 
+            // The status is stored as the registry page gave it (`docpage empty`
+            // when the document list is empty). Whether such a row is asked for
+            // again is decided by IndividualModel: a liquidated person with an
+            // empty document page will never get a document, so it drops out of
+            // the queue by itself.
             $status = $result['status'];
-
-            // A liquidated person has no registry preview page any more, so the
-            // "no data" answer is final for it: the row is marked and never
-            // picked up as a target again. Every other outcome (a name, a
-            // generic form name) is stored as the registry gave it.
-            if ($status === IndividualModel::STATUS_NOT_FOUND && $target['liquidated']) {
-                $status                          = IndividualModel::STATUS_NOT_FOUND_LIQUIDATED;
-                $result['data']['tikr_statusas'] = $status;
-            }
 
             if (in_array($status, [
                 IndividualModel::STATUS_SUCCESS,
-                IndividualModel::STATUS_NOT_FOUND,
-                IndividualModel::STATUS_NOT_FOUND_LIQUIDATED,
+                IndividualModel::STATUS_DOCPAGE_EMPTY,
                 'Generic name',
             ], true)) {
                 $this->individuals->saveScrapeResult($result['data'], $target['tikr_data'] === null);

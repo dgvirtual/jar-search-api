@@ -2,6 +2,7 @@
 
 namespace App\Libraries;
 
+use App\Models\IndividualModel;
 use RuntimeException;
 use Throwable;
 
@@ -22,6 +23,11 @@ class LegalPersonScraper
     /**
      * Fetches the preview page and extracts the person name.
      *
+     * The statuses are the values of the `individual.tikr_statusas` column:
+     * `Success`, `Generic name`, `Extraction error`, `docpage empty` (the
+     * registry document list of the person is empty), `Limit exceeded` and
+     * `Repeat` (the page was something else entirely, try again later).
+     *
      * @param list<string> $genericNames names that count as "no real name yet"
      *
      * @return array{status: string, data: array{ja_kodas: int, ja_pavadinimas: ?string, tikr_statusas: string}}
@@ -29,7 +35,7 @@ class LegalPersonScraper
     public function retrieveName(string $content, int $personCode, array $genericNames = []): array
     {
         $personFound  = strpos($content, 'Juridinis asmuo:');
-        $notFound     = strpos($content, 'Rezultatų nerasta') !== false || strpos($content, 'Įrašų nerasta') !== false;
+        $emptyPage    = strpos($content, 'Rezultatų nerasta') !== false || strpos($content, 'Įrašų nerasta') !== false;
         $limitReached = strpos($content, 'Jūs viršijote leistiną dienos limitą') !== false
             || strpos($content, 'viršijote') !== false;
 
@@ -50,12 +56,12 @@ class LegalPersonScraper
                 $person['ja_pavadinimas'] = $name;
                 $person['tikr_statusas']  = in_array($name, array_merge(['Individuali įmonė'], $genericNames), true)
                     ? 'Generic name'
-                    : 'Success';
+                    : IndividualModel::STATUS_SUCCESS;
             } else {
                 $person['tikr_statusas'] = 'Extraction error';
             }
-        } elseif ($notFound) {
-            $person['tikr_statusas'] = 'Not found';
+        } elseif ($emptyPage) {
+            $person['tikr_statusas'] = IndividualModel::STATUS_DOCPAGE_EMPTY;
         } elseif ($limitReached) {
             $person['tikr_statusas'] = 'Limit exceeded';
         } else {
