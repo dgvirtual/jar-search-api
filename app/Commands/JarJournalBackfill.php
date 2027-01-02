@@ -30,9 +30,10 @@ class JarJournalBackfill extends BaseCommand
     protected $group       = 'JAR';
     protected $name        = 'jar:journal-backfill';
     protected $description = 'Imports individual enterprise names from the older registry journals.';
-    protected $usage       = 'jar:journal-backfill [--limit N]';
+    protected $usage       = 'jar:journal-backfill [--limit N] [--oid N]';
     protected $options     = [
         '--limit' => 'How many journals to process in this run (default 10).',
+        '--oid'   => 'Process one specific journal, whatever its state in the index.',
     ];
 
     /**
@@ -47,17 +48,35 @@ class JarJournalBackfill extends BaseCommand
         $publications = new JournalPublicationModel();
         $publications->ensureSchema();
 
-        $limit   = $this->intOption($params, 'limit') ?? self::DEFAULT_LIMIT;
+        $individuals = new IndividualModel();
+        $formCodes   = (new FormModel())->mapByCode();
+        $parser      = new JournalParser();
+
+        // One journal by oid: a spot check of the archive, or a retry of a
+        // journal that was marked as not readable.
+        $singleOid = $this->intOption($params, 'oid');
+
+        if ($singleOid !== null) {
+            $publication = $publications->find($singleOid);
+
+            if ($publication === null) {
+                CLI::error('Journal ' . $singleOid . ' is not in the index (run jar:journal-index first).');
+
+                return EXIT_ERROR;
+            }
+
+            $this->process($publication, $jar, $parser, $individuals, $formCodes);
+
+            return EXIT_SUCCESS;
+        }
+
+        $limit = $this->intOption($params, 'limit') ?? self::DEFAULT_LIMIT;
 
         if ($publications->pending(1) === []) {
             CLI::write('No journal is waiting to be backfilled.');
 
             return EXIT_SUCCESS;
         }
-
-        $individuals = new IndividualModel();
-        $formCodes   = (new FormModel())->mapByCode();
-        $parser      = new JournalParser();
 
         $read    = 0;
         $skipped = 0;
@@ -73,45 +92,16 @@ class JarJournalBackfill extends BaseCommand
             }
 
             foreach ($pending as $publication) {
-                $oid = (int) $publication['oid'];
+                $outcome = $this->process($publication, $jar, $parser, $individuals, $formCodes);
 
-                // The daily journal run already stored the entries of this
-                // journal (they are in the journal table), so there is nothing
-                // to add.
-                if ($this->alreadyImported((string) $publication['number'])) {
-                    $publications->markProcessed($oid, 'already imported');
+                if ($outcome['skipped']) {
                     $skipped++;
 
                     continue;
                 }
 
-                $entities = $this->readJournal($jar, $parser, $oid);
-
-                if ($entities === null) {
-                    $publications->markProcessed($oid, 'not readable');
-                    CLI::write(
-                        sprintf('%s (oid %d): could not read the journal.', $publication['number'], $oid),
-                        'yellow'
-                    );
-                    $read++;
-
-                    continue;
-                }
-
-                $names = $individuals->storeJournalEntities($entities, $formCodes);
-
-                $publications->markProcessed($oid, sprintf('%d entries, %d names', count($entities), $names));
                 $read++;
-                $stored += $names;
-
-                CLI::write(sprintf(
-                    '%s  %s  oid %d  entries %d  names %d',
-                    $publication['published_on'],
-                    $publication['number'],
-                    $oid,
-                    count($entities),
-                    $names
-                ));
+                $stored += $outcome['names'];
 
                 if ($read >= $limit) {
                     break;
@@ -127,6 +117,60 @@ class JarJournalBackfill extends BaseCommand
         ));
 
         return EXIT_SUCCESS;
+    }
+
+    /**
+     * Reads one journal and stores the individual enterprise names it carries.
+     *
+     * @param array<string, mixed> $publication journal_publications row
+     * @param array<string, int>   $formCodes   long form name => code
+     *
+     * @return array{skipped: bool, names: int}
+     */
+    private function process(
+        array $publication,
+        Jar $jar,
+        JournalParser $parser,
+        IndividualModel $individuals,
+        array $formCodes
+    ): array {
+        $publications = new JournalPublicationModel();
+        $oid          = (int) $publication['oid'];
+
+        // The daily journal run already stored the entries of this journal (they
+        // are in the journal table), so there is nothing to add.
+        if ($this->alreadyImported((string) $publication['number'])) {
+            $publications->markProcessed($oid, 'already imported');
+
+            return ['skipped' => true, 'names' => 0];
+        }
+
+        $entities = $this->readJournal($jar, $parser, $oid);
+
+        if ($entities === null) {
+            $publications->markProcessed($oid, 'not readable');
+            CLI::write(
+                sprintf('%s (oid %d): could not read the journal.', $publication['number'], $oid),
+                'yellow'
+            );
+
+            return ['skipped' => false, 'names' => 0];
+        }
+
+        $names = $individuals->storeJournalEntities($entities, $formCodes);
+
+        $publications->markProcessed($oid, sprintf('%d entries, %d names', count($entities), $names));
+
+        CLI::write(sprintf(
+            '%s  %s  oid %d  entries %d  names %d',
+            $publication['published_on'],
+            $publication['number'],
+            $oid,
+            count($entities),
+            $names
+        ));
+
+        return ['skipped' => false, 'names' => $names];
     }
 
     /**
